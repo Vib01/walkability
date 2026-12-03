@@ -50,7 +50,8 @@ def save_conditions(storm_end_iso, big_storm=False):
     if storm_end_iso:
         dt = datetime.fromisoformat(storm_end_iso.replace("Z", "+00:00"))
         ts = int(dt.timestamp())  # naive = this computer's local time (Newfoundland)
-    CONDITIONS.parent.mkdir(parents=True, exist_ok=True)
     data = {"storm_end": ts, "big_storm": bool(big_storm)}
-    CONDITIONS.write_text(json.dumps(data), encoding="utf-8")
+    if not config.READ_ONLY:  # hosted: each browser sends its storm time with every request instead
+        CONDITIONS.parent.mkdir(parents=True, exist_ok=True)
+        CONDITIONS.write_text(json.dumps(data), encoding="utf-8")
     return data

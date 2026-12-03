@@ -211,6 +211,12 @@ def add_elevation(G, fetch=True):
 
 def load_graph(rebuild=False):
     import json
+    if config.READ_ONLY:  # hosted snapshot: the graph was built before deploying, just load it
+        with open(GRAPH_PKL, "rb") as fh:
+            G = pickle.load(fh)
+        if G.graph.get("version") != GRAPH_VERSION:
+            raise RuntimeError("Deployed route graph is out of date: rebuild locally and redeploy.")
+        return G
     sources = [WALK_RAW, config.RAW / "sidewalks.geojson", config.RAW / "trails.geojson"]
     if not WALK_RAW.exists():
         raise FileNotFoundError("No walk network yet. Run: python run.py fetch-walk")

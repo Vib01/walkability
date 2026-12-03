@@ -365,11 +365,32 @@ function drawPlan(plan, focus = 0) {
       <div class="facts">${l.pct_cleared_or_groomed.toFixed(0)}% cleared/groomed · <b>${l.climb_m ?? 0} m climb</b> (max ${l.max_grade_pct ?? 0}%)${trailFact} · ${l.pct_lit}% lit · heads ${l.direction}</div>
       ${risky ? `<div class="facts" style="color:#b35c00">Caution: ${risky}</div>` : ""}
       <div class="via">via ${l.via.map(esc).join(" › ")}</div>
-      ${l.gpx_url ? `<a class="dl" href="${l.gpx_url}" download>Download GPX for your watch</a>` : ""}
+      <a class="dl" href="#" data-gpx="${i}">Download GPX for your watch</a>
     </div>`;
   }).join("") + `<div class="note">Clearing status is an estimate from the City's priority list unless marked plowed (GPS).</div>`;
   document.querySelectorAll(".card").forEach(c => c.onclick = (e) => { if (e.target.tagName !== "A") selectRoute(+c.dataset.i); });
+  document.querySelectorAll("[data-gpx]").forEach(a => a.onclick = (e) => { e.preventDefault(); downloadGpx(plan, +a.dataset.gpx); });
   selectRoute(focus);
+}
+// GPX is made here from the route itself, so it works the same locally, hosted, and offline
+function downloadGpx(plan, i) {
+  const l = plan.loops[i], name = `Winter run ${l.id} ${l.km.toFixed(1)} km`;
+  const pts = l.latlon.map(([la, lo]) => `<trkpt lat="${la.toFixed(6)}" lon="${lo.toFixed(6)}"/>`).join("\n      ");
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Winter Run Map" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>${esc(name)}</name></metadata>
+  <trk><name>${esc(name)}</name><type>running</type>
+    <trkseg>
+      ${pts}
+    </trkseg>
+  </trk>
+</gpx>
+`;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([xml], { type: "application/gpx+xml" }));
+  a.download = `winter_run_${l.id}_${l.km.toFixed(1)}km.gpx`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 function selectRoute(i) {
   routeLines.forEach((l, j) => { l.setStyle({ weight: j === i ? 7 : 3, opacity: j === i ? 0.95 : 0.35 }); if (j === i) l.bringToFront(); });
@@ -523,7 +544,8 @@ async function sendChat(text) {
   $("chatIn").value = ""; addMsg(text, "me");
   const wait = addMsg("Planning…", "bot");
   try {
-    const r = await api("/api/ask", { session, message: text });
+    const r = await api("/api/ask", { session, message: text,
+      storm_ended_at: $("stormEnd").value || null, big_storm: $("bigStorm").checked });
     wait.textContent = r.reply;
     if (r.plan) drawPlan(r.plan);
   } catch (e) { wait.textContent = "Error: " + e.message; }
@@ -574,12 +596,12 @@ addEventListener("online", setOnline); addEventListener("offline", setOnline); s
   updateTrailUI();
   const km = localStorage.getItem("wrmKm"); if (km) { $("km").value = km; $("kmOut").textContent = km + " km"; }
   let info;
-  if (!DATA.public) { try { info = await api("/api/info"); server = true; } catch { server = false; } }
-  if (DATA.public) {  // GitHub Pages: a static map, there's no planner to talk to
-    $("noServer").innerHTML = "This is the online map: cleared sidewalks, trails and storm timing. " +
-      "Route planning and the coach run on your own computer (they need the street network and, " +
-      "optionally, an AI key). Get them from <a href='https://github.com/Vib01/walkability'>the GitHub repo</a>: " +
-      "<code>python run.py fetch</code>, then <code>python run.py serve</code>.";
+  if (!DATA.static) { try { info = await api("/api/info"); server = true; } catch { server = false; } }
+  if (DATA.static) {  // GitHub Pages: a static map, there's no planner to talk to
+    $("noServer").innerHTML = "This copy is the map only: cleared sidewalks, trails and storm timing. " +
+      "For route planning and the coach, open the full app at " +
+      "<a href='https://winter-run-map.vercel.app/'><b>winter-run-map.vercel.app</b></a> " +
+      "(or run it yourself from <a href='https://github.com/Vib01/walkability'>the GitHub repo</a>).";
     $("noServer").className = "note";
     [...$("tab-plan").children].forEach(el => { if (el.id !== "noServer") el.style.display = "none"; });
     [...$("tab-chat").children].forEach(el => el.style.display = "none");
@@ -587,7 +609,7 @@ addEventListener("online", setOnline); addEventListener("offline", setOnline); s
     document.querySelector('[data-tab="cond"]').click();  // the useful tab online
   }
   if (!server) {
-    if (!DATA.public && !navigator.onLine) {  // installed app opened with no signal: the map still works
+    if (!DATA.static && !navigator.onLine) {  // installed app opened with no signal: the map still works
       $("noServer").innerHTML = "You're offline. The map and your last clearing data still work; " +
         "route planning and the coach come back when you're connected.";
       addEventListener("online", () => location.reload(), { once: true });

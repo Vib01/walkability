@@ -1,8 +1,11 @@
 """All tunable settings in one place."""
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
+DATA = Path(os.environ.get("WRM_DATA") or ROOT / "data")
+# Hosted (Vercel): the data is a read-only snapshot - no GPX files, no saved settings, no graph rebuilds
+READ_ONLY = bool(os.environ.get("WRM_READ_ONLY") or os.environ.get("VERCEL"))
 RAW = DATA / "raw"
 PLOW_LOG = DATA / "plow_log.jsonl"
 OUT_HTML = DATA / "app" / "index.html"        # the app's page: private, may include your runs

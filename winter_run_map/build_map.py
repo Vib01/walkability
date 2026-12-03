@@ -90,8 +90,9 @@ def _other_trails():
     return {"type": "FeatureCollection", "features": feats}
 
 
-def build(runs_fc=None, out=None, now=None, public=False):
-    """public=True: the GitHub Pages copy. Never includes runs (they'd show where you live)."""
+def build(runs_fc=None, out=None, now=None, public=False, static=False):
+    """public=True: a copy anyone can open (Pages, Vercel). Never includes runs (they'd show where you live).
+    static=True: no server behind it (GitHub Pages), so the planner tabs explain how to get one."""
     if public:
         runs_fc = None
     out = Path(out or config.OUT_HTML)
@@ -109,7 +110,7 @@ def build(runs_fc=None, out=None, now=None, public=False):
         "sidewalks": sidewalks, "trails": trails, "trailKm": trail_km, "otherTrails": other_trails,
         "runs": runs_fc or {"type": "FeatureCollection", "features": []},
         "recentPings": recent,
-        "public": public,
+        "public": public, "static": static,
     }
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     html = (WEB / "template.html").read_text(encoding="utf-8")

@@ -3,7 +3,7 @@
 // - Leaflet and the app icons: cached on install.
 // - Map tiles you've looked at: cached (capped), so the map still draws with no signal.
 // - Route planning, the coach and GPX downloads (/api/, /gpx/) always go to the network.
-const VERSION = "1796324312";  // build_map.py stamps the build time here, so every build updates
+const VERSION = "1796326249";  // build_map.py stamps the build time here, so every build updates
 const SHELL = "wrm-shell-" + VERSION;
 const TILES = "wrm-tiles";      // kept across versions
 const MAX_TILES = 1500;         // ~20-30 MB

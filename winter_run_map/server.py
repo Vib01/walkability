@@ -164,6 +164,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if not msg:
                     raise ValueError("Type a question.")
                 coach = _coach(str(body.get("session") or "default")[:64])
+                if "storm_ended_at" in body or "big_storm" in body:  # the browser's storm setting
+                    coach.tools.storm_default = (body.get("storm_ended_at") or None, bool(body.get("big_storm")))
                 reply = coach.ask(msg)
                 return self._json({"reply": reply, "plan": _plan_for_ui(coach.tools.last_plan), "coach": coach_kind()})
             if path == "/api/storm":

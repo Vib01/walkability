@@ -36,7 +36,8 @@ How to work:
   are the iciest ones. If no storm is set, don't call it a post-storm run.
 
 How to answer:
-- Recommend one loop, say why in a sentence or two, and give its GPX path. Mention the runner-up briefly.
+- Recommend one loop, say why in a sentence or two, and give its GPX path (if there's no "gpx" field,
+  say "tap Download GPX on the route card"). Mention the runner-up briefly.
 - Be plain about risk: name any steep, not-yet-cleared ("not_yet", "progress") or "unplanned" km
   (streets outside the City's sidewalk program, which are often snow-covered after a storm).
 - Clearing status is an estimate from the City's priority list unless it says "plowed" (GPS-confirmed).
@@ -121,6 +122,7 @@ class Toolbox:
     def __init__(self):
         self.last_loops = []
         self.last_plan = None
+        self.storm_default = None  # (storm_ended_at, big_storm) from the browser; else the saved setting
 
     @property
     def G(self):
@@ -132,6 +134,9 @@ class Toolbox:
 
     def _cond(self, storm_ended_at=None, big_storm=None):
         c = score.load_conditions()
+        if self.storm_default is not None:
+            se, big = self.storm_default
+            c = {"storm_end": _ts(se), "big_storm": bool(big)}
         if storm_ended_at:
             c = {"storm_end": _ts(storm_ended_at), "big_storm": c["big_storm"]}
         if big_storm is not None:
@@ -191,7 +196,8 @@ class Toolbox:
             res = loops.plan_loop(self.G, (lon, lat), km, cond=self._cond(storm_ended_at, big_storm),
                                   at=_ts(run_at) or time.time(), avoid_steep=bool(avoid_steep),
                                   prefer_lit=bool(prefer_lit), hilly=bool(hilly), trails=bool(trails),
-                                  bare_trails=None if bare_trails is None else bool(bare_trails))
+                                  bare_trails=None if bare_trails is None else bool(bare_trails),
+                                  gpx=not config.READ_ONLY)  # hosted: the browser makes the GPX
         # full version (with geometry) for the map UI...
         self.last_plan = {"start": label, "start_lonlat": [lon, lat], **copy.deepcopy(res)}
         self.last_loops = self.last_plan["loops"]

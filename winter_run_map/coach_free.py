@@ -159,7 +159,8 @@ class FreeCoach:
                          if res.get("snow_on_trails") else "  Trails treated as clear (no snow).")
         if best["steep_m"] > 0 and not req.get("hilly"):
             lines.append(f"  {best['steep_m']} m is on streets the City flags as steep. Expect ice there.")
-        lines.append(f"  GPX for your watch: {best['gpx']}")
+        lines.append(f"  GPX for your watch: {best['gpx']}" if best.get("gpx")
+                     else "  GPX for your watch: tap Download GPX on the route card.")
         for l in rest:
             lines.append("\nAlso: " + describe(l))
         if "plowed" not in best["km_by_status"]:

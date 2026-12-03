@@ -40,9 +40,19 @@ Tick **Trails** (or say "trail run" to the coach) and routes go looking for path
 
 Snow decides what counts. From December to March, or whenever a storm is set, only **groomed** trails get the trail bonus, and any ungroomed trail on a route is flagged "likely snowy". If the ground is actually bare, tick **Trails are bare** (or tell the coach "no snow"). From April to November every trail counts.
 
+## The full app online (Vercel)
+
+https://winter-run-map.vercel.app has everything: the map, route planning (including trails and hardest), the coach, and GPX downloads. Deploy updates with:
+```
+python run.py vercel        # needs the Vercel CLI, logged in (npm i -g vercel; vercel login)
+```
+This assembles `data/deploy/winter-run-map/` and deploys it. The bundle contains the code, the page, and a read-only snapshot of public data (the route graph, City sidewalks, trails, plow log). Your runs, home location, keys and certificates are never copied; the command refuses to deploy if one shows up. Hosted, nothing is saved on the server: each browser sends its own storm time, and GPX files are made in the browser. Times are St. John's time (the server runs on UTC, so the entry point sets Newfoundland time).
+
+The hosted coach is the free offline one. To use Gemini there, add the key to the Vercel project (inside `data/deploy/winter-run-map`, run `vercel env add GEMINI_API_KEY production`, then `python run.py vercel`). Anyone with the link could then use your key's free quota. Chat follow-ups ("make it 6k") can lose context on the hosted version when Vercel starts a fresh server between messages.
+
 ## Install it as an app (PWA)
 
-Open https://vib01.github.io/walkability/ on your phone:
+Open https://winter-run-map.vercel.app (the full app) or https://vib01.github.io/walkability/ (map only) on your phone:
 - **Android (Chrome/Edge):** tap **Install app** at the top of the panel, or browser menu > Install app.
 - **iPhone (Safari):** Share > **Add to Home Screen**.
 - **Computer (Chrome/Edge):** the install icon in the address bar, or **Install app**. This also works for the full app at http://localhost:8000.

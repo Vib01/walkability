@@ -63,8 +63,11 @@ def working_models(client, probe_timeout_s=12, verbose=True):  # Gemini rejects 
     for m in ranked[:6]:
         try:
             quick.generate_content(model=m, contents="Reply OK")
-            MODEL_CACHE.parent.mkdir(parents=True, exist_ok=True)
-            MODEL_CACHE.write_text(m)
+            try:
+                MODEL_CACHE.parent.mkdir(parents=True, exist_ok=True)
+                MODEL_CACHE.write_text(m)
+            except OSError:  # read-only host: just re-probe next cold start
+                pass
             if verbose:
                 print(f"  (Gemini: using {m})")
             return [m] + [x for x in ranked if x != m]
@@ -112,7 +115,10 @@ class GeminiCoach:
                 if self.verbose:
                     print(f"  ({self.model} unavailable: {e.code}, switching to {self.models[i + 1]})")
                 self.model = self.models[i + 1]
-                MODEL_CACHE.unlink(missing_ok=True)  # re-probe next time
+                try:
+                    MODEL_CACHE.unlink(missing_ok=True)  # re-probe next time
+                except OSError:
+                    pass
 
     def ask(self, text):
         self.contents.append(types.Content(role="user", parts=[types.Part.from_text(text=text)]))
