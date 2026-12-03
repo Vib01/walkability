@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Winter Run Map · St. John's</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d2433; }
+  #map { position: absolute; inset: 0; }
+  .panel { position: absolute; z-index: 1000; top: 10px; left: 54px; width: 300px; max-height: calc(100% - 20px);
+           overflow: auto; background: #fff; border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,.18); padding: 12px 14px; }
+  .panel h1 { font-size: 16px; margin: 0 0 2px; }
+  .panel .sub { color: #667; font-size: 12px; margin-bottom: 10px; }
+  .panel label { display: block; font-size: 12px; color: #445; margin: 8px 0 2px; }
+  .panel input[type=datetime-local] { width: 100%; box-sizing: border-box; padding: 4px; font: inherit; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .row button { font: inherit; font-size: 12px; padding: 3px 8px; border: 1px solid #ccd; background: #f6f7f9; border-radius: 6px; cursor: pointer; }
+  .legend { margin-top: 10px; border-top: 1px solid #eee; padding-top: 8px; }
+  .legend div { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 3px 0; }
+  .sw { width: 22px; height: 0; border-top: 4px solid; flex: none; }
+  .count { margin-left: auto; color: #889; font-variant-numeric: tabular-nums; }
+  .stats { font-size: 12px; color: #556; margin-top: 8px; }
+  .warn { font-size: 11px; color: #776; margin-top: 10px; border-top: 1px solid #eee; padding-top: 8px; }
+  .leaflet-popup-content { font-size: 13px; }
+  .leaflet-popup-content b { display: block; margin-bottom: 2px; }
+  .pill { display: inline-block; padding: 0 6px; border-radius: 8px; color: #fff; font-size: 11px; }
+  /* ---- app shell ---- */
+  .panel { width: 340px; padding: 0; display: flex; flex-direction: column; }
+  .head { padding: 12px 14px 0; }
+  .tabs { display: flex; border-bottom: 1px solid #e5e7eb; margin-top: 8px; }
+  .tabs button { flex: 1; font: inherit; font-size: 13px; font-weight: 600; padding: 9px 4px; border: 0; background: none;
+                 color: #667; border-bottom: 3px solid transparent; cursor: pointer; }
+  .tabs button.on { color: #1864ab; border-bottom-color: #1864ab; }
+  .tab { display: none; padding: 10px 14px 14px; overflow: auto; }
+  .tab.on { display: block; }
+  .panel select, .panel input[type=text], .panel input[type=number] { width: 100%; box-sizing: border-box; padding: 7px 8px;
+         font: inherit; border: 1px solid #ccd; border-radius: 8px; background: #fff; }
+  .kmrow { display: flex; gap: 10px; align-items: center; }
+  .kmrow input[type=range] { flex: 1; }
+  .kmrow output { font-weight: 700; font-size: 18px; min-width: 64px; text-align: right; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border: 1px solid #ccd; border-radius: 20px;
+          font-size: 13px; cursor: pointer; user-select: none; background: #fff; }
+  .chip input { margin: 0; }
+  .chip:has(input:checked) { background: #e7f5ff; border-color: #74c0fc; }
+  .seg { display: flex; border: 1px solid #ccd; border-radius: 10px; overflow: hidden; }
+  .seg label { flex: 1; text-align: center; padding: 8px 4px; font-size: 13px; cursor: pointer; border-right: 1px solid #ccd;
+               user-select: none; line-height: 1.2; }
+  .seg label:last-child { border-right: 0; }
+  .seg input { display: none; }
+  .seg label:has(input:checked) { background: #1864ab; color: #fff; font-weight: 600; }
+  .seg label.hard:has(input:checked) { background: #c92a2a; }
+  .seg small { display: block; font-size: 10px; opacity: .8; font-weight: 400; }
+  .go { width: 100%; margin-top: 12px; padding: 11px; font: inherit; font-size: 15px; font-weight: 700; color: #fff;
+        background: #1864ab; border: 0; border-radius: 10px; cursor: pointer; }
+  .go:disabled { background: #a5b4c4; cursor: wait; }
+  .note { font-size: 12px; color: #667; margin-top: 6px; }
+  .err { color: #c92a2a; font-size: 13px; margin-top: 8px; }
+  .card { border: 2px solid #e5e7eb; border-radius: 10px; padding: 9px 10px; margin-top: 8px; cursor: pointer; }
+  .card.on { border-color: var(--c); box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 25%, transparent); }
+  .card h3 { margin: 0; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .card h3 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
+  .card h3 .km { margin-left: auto; font-size: 16px; }
+  .bar { display: flex; height: 7px; border-radius: 4px; overflow: hidden; margin: 6px 0 4px; background: #eee; }
+  .facts { font-size: 12px; color: #445; }
+  .via { font-size: 12px; color: #667; margin-top: 3px; }
+  .dl { display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 600; color: #1864ab; text-decoration: none; }
+  .best { font-size: 10px; font-weight: 700; color: #2b8a3e; background: #ebfbee; padding: 1px 6px; border-radius: 8px; }
+  #chatLog { max-height: 46vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+  .msg { padding: 8px 10px; border-radius: 10px; font-size: 13px; white-space: pre-wrap; }
+  .msg.me { align-self: flex-end; background: #1864ab; color: #fff; max-width: 85%; }
+  .msg.bot { align-self: flex-start; background: #f1f3f5; max-width: 95%; }
+  .chatbox { display: flex; gap: 6px; margin-top: 8px; }
+  .chatbox input { flex: 1; }
+  .chatbox button { padding: 0 14px; font: inherit; font-weight: 700; color: #fff; background: #1864ab; border: 0; border-radius: 8px; cursor: pointer; }
+  .badge { font-size: 11px; color: #555; background: #f1f3f5; padding: 2px 7px; border-radius: 8px; }
+  @media (max-width: 600px) {
+    .panel { left: 0; right: 0; bottom: 0; top: auto; width: 100%; max-width: 100vw; box-sizing: border-box;
+             max-height: 58%; border-radius: 14px 14px 0 0; }
+    .tabs button { font-size: 12px; white-space: nowrap; }
+    .panel *, .panel *::before { min-width: 0; }
+    .leaflet-control-layers { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel">
+  <div class="head">
+    <h1>Winter Run Map</h1>
+    <div class="sub" style="margin-bottom:0">St. John's: where it's runnable after the snow</div>
+    <div class="tabs">
+      <button data-tab="plan" class="on">Plan a run</button>
+      <button data-tab="chat">Ask coach</button>
+      <button data-tab="cond">Conditions</button>
+    </div>
+  </div>
+
+  <div class="tab on" id="tab-plan">
+    <div id="noServer" class="err" style="display:none">The route planner needs the app running. In a terminal:
+      <code>python run.py serve</code>, then open <b>http://localhost:8000</b>.</div>
+    <label for="startSel">Start from</label>
+    <select id="startSel"></select>
+    <input type="text" id="startText" placeholder="Street address, e.g. 10 Elizabeth Ave" style="display:none;margin-top:6px">
+    <div class="note" id="locNote" style="margin-top:4px">Or tap the map to start anywhere.</div>
+    <label for="km">Distance</label>
+    <div class="kmrow"><input type="range" id="km" min="2" max="30" step="0.5" value="10"><output id="kmOut">10 km</output></div>
+    <label>Route style</label>
+    <div class="seg" id="style">
+      <label><input type="radio" name="style" value="flat"> Flat &amp; safe<small>least climbing</small></label>
+      <label><input type="radio" name="style" value="balanced" checked> Balanced<small>just a good run</small></label>
+      <label class="hard"><input type="radio" name="style" value="hilly"> Hardest<small>max climbing</small></label>
+    </div>
+    <div class="note" id="hardWarn" style="display:none;color:#b35c00">Hardest goes looking for hills. Steep sidewalks are the iciest after snow: wear traction, and take the descents easy.</div>
+    <div class="chips">
+      <label class="chip"><input type="checkbox" id="optLit"> Prefer lit streets</label>
+    </div>
+    <div class="note" id="stormNote"></div>
+    <button class="go" id="planBtn">Find routes</button>
+    <div id="planErr" class="err"></div>
+    <div id="results"></div>
+  </div>
+
+  <div class="tab" id="tab-chat">
+    <div class="note" style="margin:0 0 8px">Ask in plain words. Coach: <span class="badge" id="coachKind">…</span></div>
+    <div id="chatLog"></div>
+    <div class="chips" id="quick">
+      <span class="chip">10k from MUN, flat, it's dark</span>
+      <span class="chip">5k from Quidi Vidi</span>
+      <span class="chip">hardest 8k from downtown</span>
+      <span class="chip">make it 8k</span>
+    </div>
+    <div class="chatbox"><input type="text" id="chatIn" placeholder="e.g. 12k from Bannerman Park, avoid hills"><button id="chatSend">Send</button></div>
+  </div>
+
+  <div class="tab" id="tab-cond">
+  <label for="stormEnd">Snow stopped at</label>
+  <input type="datetime-local" id="stormEnd">
+  <div class="row" style="margin-top:4px">
+    <button id="clearStorm">No storm (show priorities)</button>
+  </div>
+  <label><input type="checkbox" id="bigStorm"> More than 25 cm fell (slower clearing)</label>
+
+  <label for="runAt">I want to run at</label>
+  <input type="datetime-local" id="runAt">
+  <div class="row" style="margin-top:4px"><button id="nowBtn">Now</button><button id="tmrwBtn">Tomorrow 6 am</button></div>
+
+  <div class="legend" id="legend"></div>
+  <div class="stats" id="stats"></div>
+  <div class="warn">
+    Clearing times are <b>estimates</b> per priority; the City only commits to "most program sidewalks within 5 days".
+    Only dark green is confirmed by plow GPS. Residential streets aren't in the sidewalk program.
+    Built <span id="built"></span>.
+  </div>
+  </div>
+</div>
+
+<script>/*__SCORING__*/</script>
+<script>
+
+const DATA = /*__DATA__*/null; // build_map.py replaces "/*__DATA__*/null" with the data
+
+const S = window.WinterScore;
+
+const map = L.map("map", { zoomControl: true }).setView([47.5615, -52.7126], 13);
+const CITY_ATTR = " | Sidewalk & plow data: City of St. John's | Trails &copy; OpenStreetMap contributors";
+const esriGray = L.layerGroup([
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 16, maxNativeZoom: 16, attribution: "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors" + CITY_ATTR }),
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 19, maxNativeZoom: 16 }),
+]);
+const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" + CITY_ATTR });
+const esriImagery = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+  maxZoom: 19, attribution: "Imagery &copy; Esri" + CITY_ATTR });
+esriGray.addTo(map);
+map.options.maxZoom = 19;
+
+// ---- inputs -------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+const toLocalInput = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+const saved = JSON.parse(localStorage.getItem("wrm") || "{}");
+if (saved.stormEnd) $("stormEnd").value = saved.stormEnd;
+$("bigStorm").checked = !!saved.bigStorm;
+$("runAt").value = toLocalInput(new Date());
+$("built").textContent = new Date(DATA.built).toLocaleString();
+
+function ctx() {
+  const se = $("stormEnd").value;
+  return {
+    stormEnd: se ? new Date(se).getTime() : null,
+    at: $("runAt").value ? new Date($("runAt").value).getTime() : Date.now(),
+    bigStorm: $("bigStorm").checked, clearHours: DATA.clearHours, bigFactor: DATA.bigFactor,
+  };
+}
+
+// ---- layers -------------------------------------------------------------
+const runsOther = L.geoJSON(DATA.runs.features.filter(f => f.properties.season !== "winter"), {
+  style: { color: "#adb5bd", weight: 2, opacity: 0.35 },
+  onEachFeature: (f, l) => l.bindPopup(`<b>Run ${f.properties.date}</b>${f.properties.km} km<br>${esc(f.properties.file)}`),
+});
+const runsWinter = L.geoJSON(DATA.runs.features.filter(f => f.properties.season === "winter"), {
+  style: { color: "#7048e8", weight: 2.5, opacity: 0.45 },
+  onEachFeature: (f, l) => l.bindPopup(`<b>Winter run ${f.properties.date}</b>${f.properties.km} km<br>${esc(f.properties.file)}`),
+});
+const trails = L.geoJSON(DATA.trails, {
+  style: { color: "#0b7285", weight: 4, dashArray: "6 6", opacity: 0.9 },
+  onEachFeature: (f, l) => l.bindPopup(
+    `<b>${esc(f.properties.trail)} (groomed trail)</b>Maintained by ${esc(f.properties.maintainer)}` +
+    (f.properties.lit === "yes" ? "<br>Lit" : "")),
+});
+const sidewalks = L.geoJSON(DATA.sidewalks, { style: () => ({}) });
+const plowDots = L.layerGroup(DATA.recentPings.map(p => L.circleMarker([p.lat, p.lon], {
+  radius: 3, color: p.sw ? "#00692f" : "#495057", weight: 1, fillOpacity: 0.7,
+}).bindPopup(`<b>${esc(p.vehicle)}</b>${esc(p.type)}<br>${new Date(p.t * 1000).toLocaleString()}`)));
+
+[runsOther, runsWinter, trails, sidewalks].forEach(l => l.addTo(map));
+L.control.layers({ "Light grey": esriGray, "OpenStreetMap": osm, "Satellite": esriImagery }, {
+  "Cleared-sidewalk network": sidewalks, "Groomed trails": trails,
+  "My winter runs": runsWinter, "My other runs": runsOther, "Plow GPS pings (last 3 days)": plowDots,
+}, { position: "topright", collapsed: false }).addTo(map);
+
+// ---- render -------------------------------------------------------------
+function render() {
+  const c = ctx();
+  localStorage.setItem("wrm", JSON.stringify({ stormEnd: $("stormEnd").value, bigStorm: c.bigStorm }));
+  const counts = {}, km = {};
+  sidewalks.eachLayer(layer => {
+    const p = layer.feature.properties;
+    const r = S.score(p, c);
+    layer.setStyle({ color: r.color, weight: r.weight, opacity: 0.95, dashArray: p.Steep === "Y" ? "2 5" : null });
+    counts[r.status === "priority" ? "P" + (p.Priority || "4") : r.status] = (counts[r.status === "priority" ? "P" + (p.Priority || "4") : r.status] || 0) + 1;
+    km[r.status] = (km[r.status] || 0) + (p.len_m || 0) / 1000;
+    const name = p.STREETNAME ? esc(p.STREETNAME) + (p.FROMSTREET ? ` <small>(${esc(p.FROMSTREET)} → ${esc(p.TOSTREET)})</small>` : "") : "Sidewalk";
+    layer.bindPopup(`<b>${name}</b><span class="pill" style="background:${r.color}">${r.label}</span>` +
+                    (r.notes.length ? "<br>" + r.notes.join("<br>") : ""));
+  });
+  const L_ = $("legend");
+  if (c.stormEnd == null) {
+    L_.innerHTML = "<b style='font-size:12px'>Clearing priority (no storm set)</b>" +
+      ["1A", "1", "2", "3", "4"].map(k => `<div><span class="sw" style="border-color:${S.COLORS[k]}"></span>Priority ${k}` +
+        ` <span class="count">${(counts["P" + k] || 0) + (k === "1A" ? (counts.PS || 0) : 0)}</span></div>`).join("");
+    $("stats").textContent = "Set when the snow stopped to see what's likely clear.";
+  } else {
+    L_.innerHTML = ["plowed", "likely", "progress", "not_yet", "ongoing"].map(k =>
+      `<div><span class="sw" style="border-color:${S.COLORS[k]}"></span>${S.LABELS[k]}<span class="count">${(km[k] || 0).toFixed(1)} km</span></div>`).join("");
+    const good = (km.plowed || 0) + (km.likely || 0);
+    $("stats").textContent = `${good.toFixed(1)} km of program sidewalk likely runnable, plus ${DATA.trailKm.toFixed(1)} km of groomed trail.`;
+  }
+  L_.innerHTML += `<div><span class="sw" style="border-color:#0b7285;border-top-style:dashed"></span>Groomed trail</div>` +
+    `<div><span class="sw" style="border-color:#7048e8"></span>My winter runs (${runsWinter.getLayers().length})</div>` +
+    `<div><span class="sw" style="border-top:3px dotted #555"></span>Dotted = steep (icy)</div>`;
+}
+
+["stormEnd", "bigStorm", "runAt"].forEach(id => $(id).addEventListener("input", render));
+$("clearStorm").onclick = () => { $("stormEnd").value = ""; render(); };
+$("nowBtn").onclick = () => { $("runAt").value = toLocalInput(new Date()); render(); };
+$("tmrwBtn").onclick = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(6, 0, 0, 0); $("runAt").value = toLocalInput(d); render(); };
+render();
+
+// ==== app: planner + coach (needs `python run.py serve`) ======================
+const ROUTE_COLOR = "#e8590c";  // every loop the same colour; the selected one is drawn bold
+const ROUTE_COLORS = [ROUTE_COLOR, ROUTE_COLOR, ROUTE_COLOR];
+const STATUS_COLORS = { plowed: "#00692f", likely: "#2fb344", program: "#2fb344", groomed: "#0b7285",
+  progress: "#f59f00", not_yet: "#d63939", ongoing: "#868e96", unplanned: "#adb5bd" };
+const STATUS_WORDS = { plowed: "plowed (GPS)", likely: "likely cleared", program: "City-cleared route", groomed: "groomed trail",
+  progress: "being cleared", not_yet: "not cleared yet", ongoing: "storm ongoing", unplanned: "not in City program" };
+const routeLayer = L.layerGroup().addTo(map);
+let routeLines = [], server = false;
+const session = localStorage.getItem("wrmSession") || Math.random().toString(36).slice(2);
+localStorage.setItem("wrmSession", session);
+
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === "tab-" + b.dataset.tab));
+});
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({ error: "Bad response from the app." }));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function stormArgs() {
+  const a = {};
+  if ($("stormEnd").value) a.storm_ended_at = $("stormEnd").value;
+  if ($("bigStorm").checked) a.big_storm = true;
+  const runAt = $("runAt").value ? new Date($("runAt").value) : null;
+  if (runAt && Math.abs(runAt - Date.now()) > 15 * 6e4) a.run_at = $("runAt").value;
+  return a;
+}
+function updateStormNote() {
+  const se = $("stormEnd").value;
+  $("stormNote").innerHTML = se
+    ? `Snow stopped <b>${new Date(se).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</b>. <a href="#" id="chgStorm">change</a>`
+    : `No storm set: routes follow the City's clearing priorities. <a href="#" id="chgStorm">Snow just stopped?</a>`;
+  $("chgStorm").onclick = (e) => { e.preventDefault(); document.querySelector('[data-tab="cond"]').click(); $("stormEnd").focus(); };
+}
+
+function drawPlan(plan, focus = 0) {
+  routeLayer.clearLayers(); routeLines = [];
+  if (!plan || !plan.loops.length) { $("results").innerHTML = ""; return; }
+  plan.loops.forEach((l, i) => {
+    const line = L.polyline(l.latlon, { color: ROUTE_COLORS[i % 3], weight: i === focus ? 7 : 3, opacity: i === focus ? 0.95 : 0.35 })
+      .on("click", () => selectRoute(i)).bindTooltip(`Loop ${l.id}: ${l.km.toFixed(1)} km`, { sticky: true });
+    routeLayer.addLayer(line); routeLines.push(line);
+  });
+  L.circleMarker(plan.start_latlon, { radius: 8, color: "#000", weight: 3, fillColor: "#fff", fillOpacity: 1 })
+    .bindTooltip("Start: " + esc(plan.start)).addTo(routeLayer);
+  $("results").innerHTML = `<div class="note">From <b>${esc(plan.start)}</b>. Tap a route to see it.</div>` + plan.loops.map((l, i) => {
+    const total = Object.values(l.km_by_status).reduce((a, b) => a + b, 0) || 1;
+    const bar = Object.entries(l.km_by_status).map(([k, v]) =>
+      `<span title="${STATUS_WORDS[k] || k}: ${v.toFixed(1)} km" style="width:${100 * v / total}%;background:${STATUS_COLORS[k] || "#ccc"}"></span>`).join("");
+    const risky = ["not_yet", "progress", "ongoing", "unplanned"].filter(k => (l.km_by_status[k] || 0) >= 0.1)
+      .map(k => `${l.km_by_status[k].toFixed(1)} km ${STATUS_WORDS[k]}`).join(", ");
+    return `<div class="card ${i === focus ? "on" : ""}" style="--c:${ROUTE_COLORS[i % 3]}" data-i="${i}">
+      <h3><span class="dot"></span>Loop ${l.id} ${i === 0 ? '<span class="best">BEST</span>' : ""}<span class="km">${l.km.toFixed(1)} km</span></h3>
+      <div class="bar">${bar}</div>
+      <div class="facts">${l.pct_cleared_or_groomed.toFixed(0)}% cleared/groomed · <b>${l.climb_m ?? 0} m climb</b> (max ${l.max_grade_pct ?? 0}%) · ${l.pct_lit}% lit · heads ${l.direction}</div>
+      ${risky ? `<div class="facts" style="color:#b35c00">Caution: ${risky}</div>` : ""}
+      <div class="via">via ${l.via.map(esc).join(" › ")}</div>
+      ${l.gpx_url ? `<a class="dl" href="${l.gpx_url}" download>Download GPX for your watch</a>` : ""}
+    </div>`;
+  }).join("") + `<div class="note">Clearing status is an estimate from the City's priority list unless marked plowed (GPS).</div>`;
+  document.querySelectorAll(".card").forEach(c => c.onclick = (e) => { if (e.target.tagName !== "A") selectRoute(+c.dataset.i); });
+  selectRoute(focus);
+}
+function selectRoute(i) {
+  routeLines.forEach((l, j) => { l.setStyle({ weight: j === i ? 7 : 3, opacity: j === i ? 0.95 : 0.35 }); if (j === i) l.bringToFront(); });
+  document.querySelectorAll(".card").forEach(c => c.classList.toggle("on", +c.dataset.i === i));
+  if (routeLines[i]) map.fitBounds(routeLines[i].getBounds(), { padding: [30, 30], paddingTopLeft: window.innerWidth > 600 ? [380, 30] : [30, 30] });
+}
+
+const styleVal = () => (document.querySelector('input[name="style"]:checked') || {}).value || "balanced";
+document.querySelectorAll('input[name="style"]').forEach(r => r.onchange = () => {
+  $("hardWarn").style.display = styleVal() === "hilly" ? "block" : "none";
+  localStorage.setItem("wrmStyle", styleVal());
+});
+{ const st = localStorage.getItem("wrmStyle"); const el = st && document.querySelector(`input[name="style"][value="${st}"]`);
+  if (el) { el.checked = true; $("hardWarn").style.display = st === "hilly" ? "block" : "none"; } }
+
+// ---- start point: my location / pin on the map --------------------------------
+// Location is tried precisely first (GPS), then coarsely (Wi-Fi), and the last good fix is
+// remembered for 30 min. Whatever happens, a draggable pin shows the start, and tapping
+// the map always works as a fallback.
+const pinIcon = L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11],
+  html: '<div style="width:18px;height:18px;border-radius:50%;background:#1c7ed6;border:3px solid #fff;box-shadow:0 0 0 2px #1c7ed6,0 1px 4px #0006"></div>' });
+let pin = null;  // L.marker for "My location" / "Pick on map"
+function setPin(lat, lon, label) {
+  if (!pin) {
+    pin = L.marker([lat, lon], { draggable: true, icon: pinIcon, zIndexOffset: 1000 }).addTo(map);
+    pin.on("dragend", () => { useMapPin("Start moved: pin dropped where you left it."); });
+  } else pin.setLatLng([lat, lon]);
+  pin.bindTooltip(label || "Start (drag to adjust)");
+}
+const pinValue = () => { const p = pin.getLatLng(); return `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`; };
+function useMapPin(msg) {
+  ensureOpt("__pin", "Pick on map"); $("startSel").value = "__pin"; showStartUI();
+  localStorage.setItem("wrmPin", pinValue()); locMsg(msg || "");
+}
+function ensureOpt(v, t) {
+  if (![...$("startSel").options].some(o => o.value === v)) {
+    const o = document.createElement("option"); o.value = v; o.textContent = t;
+    $("startSel").insertBefore(o, $("startSel").options[0]);
+  }
+}
+function locMsg(html, isErr) { $("locNote").innerHTML = html; $("locNote").style.color = isErr ? "#c92a2a" : ""; }
+
+function geoOnce(opts) {
+  return new Promise((ok, fail) => navigator.geolocation.getCurrentPosition(ok, fail, opts));
+}
+function geoProblem(e) {
+  if (!window.isSecureContext)
+    return "This browser only shares location with secure pages. On a phone, start the app with <code>python run.py serve --lan --https</code>, or tap the map to set your start.";
+  if (e && e.code === 1)
+    return "Location is blocked for this page. Allow it in the address bar's site settings (and in Windows: Settings > Privacy > Location), or tap the map to set your start.";
+  if (e && e.code === 3)
+    return "Finding your location timed out. Tap the map where you'll start, or try again.";
+  return "Your device couldn't work out where you are (is location turned on?). Tap the map where you'll start.";
+}
+let locating = null;
+async function getHere() {
+  if (locating) return locating;  // don't stack prompts
+  locating = (async () => {
+    if (!navigator.geolocation || !window.isSecureContext) throw new Error(geoProblem());
+    try {
+      if (navigator.permissions) {
+        const st = await navigator.permissions.query({ name: "geolocation" });
+        if (st.state === "denied") throw { code: 1 };
+      }
+    } catch (e) { if (e && e.code === 1) throw new Error(geoProblem(e)); }  // query unsupported: carry on
+    locMsg("Finding you…");
+    let pos, lastErr;
+    for (const opts of [{ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+                        { enableHighAccuracy: false, timeout: 20000, maximumAge: 300000 }]) {
+      try { pos = await geoOnce(opts); break; }
+      catch (e) { lastErr = e; if (e.code === 1) break; }  // denied: retrying won't help
+    }
+    if (!pos) {
+      const cached = JSON.parse(localStorage.getItem("wrmLastFix") || "null");
+      if (cached && Date.now() - cached.t < 30 * 6e4 && lastErr.code !== 1) {
+        setPin(cached.lat, cached.lon, "Your last known location (drag to adjust)");
+        locMsg(`Using where you were ${Math.round((Date.now() - cached.t) / 6e4)} min ago. Drag the blue pin if that's off.`);
+        return `${cached.lat.toFixed(5)},${cached.lon.toFixed(5)}`;
+      }
+      throw new Error(geoProblem(lastErr));
+    }
+    const { latitude: lat, longitude: lon, accuracy } = pos.coords;
+    localStorage.setItem("wrmLastFix", JSON.stringify({ lat, lon, t: Date.now() }));
+    setPin(lat, lon, "You are here (drag to adjust)");
+    locMsg(`Found you (within about ${Math.round(accuracy)} m). Drag the blue pin to fine-tune.`);
+    if (!map.getBounds().contains([lat, lon])) map.setView([lat, lon], 15);
+    return `${lat.toFixed(5)},${lon.toFixed(5)}`;
+  })();
+  try { return await locating; } finally { locating = null; }
+}
+async function startValue() {
+  const v = $("startSel").value;
+  if (v === "__here") return await getHere();  // dragging the pin switches to "Pick on map"
+  if (v === "__pin") {
+    if (!pin) throw new Error("Tap the map where you'll start.");
+    return pinValue();
+  }
+  return v === "__addr" ? $("startText").value.trim() : v;
+}
+function showStartUI() {
+  const v = $("startSel").value;
+  $("startText").style.display = v === "__addr" ? "block" : "none";
+  if (pin && v !== "__here" && v !== "__pin") { map.removeLayer(pin); pin = null; }
+  if (v !== "__here" && v !== "__pin") locMsg("Or tap the map to start anywhere.");
+  if (v === "__pin" && !pin) locMsg("Tap the map where you'll start.");
+}
+$("startSel").onchange = () => {
+  showStartUI();
+  localStorage.setItem("wrmStart", $("startSel").value);
+  if ($("startSel").value === "__here")  // ask for permission now, not when they hit Find routes
+    getHere().catch(e => locMsg(e.message, true));
+};
+// tapping the map always sets the start (popups on sidewalks still open on the lines themselves)
+map.on("click", (e) => {
+  if (!document.getElementById("tab-plan").classList.contains("on") || !server) return;
+  setPin(e.latlng.lat, e.latlng.lng, "Start (drag to adjust)");
+  useMapPin("Start set on the map. Drag the blue pin to adjust.");
+});
+$("km").oninput = () => { $("kmOut").textContent = $("km").value + " km"; localStorage.setItem("wrmKm", $("km").value); };
+
+$("planBtn").onclick = async () => {
+  $("planErr").textContent = "";
+  $("planBtn").disabled = true; $("planBtn").textContent = "Finding routes…";
+  try {
+    const start = await startValue();
+    if (!start) throw new Error("Type an address or pick a place.");
+    const { plan } = await api("/api/plan", { start, km: +$("km").value, avoid_steep: styleVal() === "flat", hilly: styleVal() === "hilly",
+      prefer_lit: $("optLit").checked, ...stormArgs() });
+    drawPlan(plan);
+  } catch (e) { $("planErr").textContent = e.message; }
+  finally { $("planBtn").disabled = false; $("planBtn").textContent = "Find routes"; }
+};
+
+// ---- chat
+function addMsg(text, who) {
+  const d = document.createElement("div"); d.className = "msg " + who; d.textContent = text;
+  $("chatLog").appendChild(d); $("chatLog").scrollTop = 1e9; return d;
+}
+async function sendChat(text) {
+  text = (text || $("chatIn").value).trim(); if (!text) return;
+  $("chatIn").value = ""; addMsg(text, "me");
+  const wait = addMsg("Planning…", "bot");
+  try {
+    const r = await api("/api/ask", { session, message: text });
+    wait.textContent = r.reply;
+    if (r.plan) drawPlan(r.plan);
+  } catch (e) { wait.textContent = "Error: " + e.message; }
+}
+$("chatSend").onclick = () => sendChat();
+$("chatIn").onkeydown = (e) => { if (e.key === "Enter") sendChat(); };
+document.querySelectorAll("#quick .chip").forEach(c => c.onclick = () => sendChat(c.textContent));
+
+// ---- storm time is shared with the server so the coach uses it too
+let stormTimer;
+function pushStorm() {
+  updateStormNote();
+  if (!server) return;
+  clearTimeout(stormTimer);
+  stormTimer = setTimeout(() => api("/api/storm", { storm_ended_at: $("stormEnd").value || null, big_storm: $("bigStorm").checked }).catch(() => {}), 400);
+}
+["stormEnd", "bigStorm"].forEach(id => $(id).addEventListener("input", pushStorm));
+$("clearStorm").addEventListener("click", pushStorm);
+
+// ---- boot
+(async () => {
+  const hour = new Date().getHours();
+  $("optLit").checked = hour < 8 || hour >= 16;  // dark-ish in a St. John's winter
+  const km = localStorage.getItem("wrmKm"); if (km) { $("km").value = km; $("kmOut").textContent = km + " km"; }
+  let info;
+  try { info = await api("/api/info"); server = true; } catch { server = false; }
+  if (!server) {
+    $("noServer").style.display = "block"; $("planBtn").disabled = true; $("chatSend").disabled = true;
+    $("coachKind").textContent = "app not running"; updateStormNote(); return;
+  }
+  $("coachKind").textContent = info.coach === "gemini" ? "Gemini AI" : "free offline coach";
+  const opts = [];
+  if (info.home_set) opts.push(["home", "Home"]);
+  opts.push(["__here", "My location"]);  // always offered; if the browser can't, it says why
+  opts.push(["__pin", "Pick on map"]);
+  info.landmarks.forEach(n => opts.push([n, n]));
+  opts.push(["__addr", "Type an address…"]);
+  $("startSel").innerHTML = opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
+  const last = localStorage.getItem("wrmStart");
+  const savedPin = (localStorage.getItem("wrmPin") || "").split(",").map(Number);
+  if (last && [...$("startSel").options].some(o => o.value === last)) $("startSel").value = last;
+  else if (!info.home_set) $("startSel").value = "Memorial University (St. John's campus)";
+  if ($("startSel").value === "__pin" && savedPin.length === 2 && savedPin.every(isFinite))
+    setPin(savedPin[0], savedPin[1], "Start (drag to adjust)");
+  showStartUI();
+  if ($("startSel").value === "__pin" && pin) locMsg("Starting from your pin. Drag it or tap the map to move it.");
+  if ($("startSel").value === "__here" && navigator.permissions && window.isSecureContext)  // already allowed: show the pin now
+    navigator.permissions.query({ name: "geolocation" }).then(s => { if (s.state === "granted") getHere().catch(e => locMsg(e.message, true)); }).catch(() => {});
+  if (info.storm_end && !$("stormEnd").value) { $("stormEnd").value = toLocalInput(new Date(info.storm_end * 1000)); render(); }
+  updateStormNote();
+  addMsg(info.coach === "gemini"
+    ? "Hi! Tell me where you're starting, how far, and anything like \"flat\" or \"it's dark\". I'll find routes on cleared sidewalks."
+    : "Hi! I'm the free offline coach. Try \"10k from MUN, flat, it's dark\". (Set GEMINI_API_KEY before starting the app to chat with Gemini.)", "bot");
+})();
+</script>
+</body>
+</html>
