@@ -5,7 +5,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 RAW = DATA / "raw"
 PLOW_LOG = DATA / "plow_log.jsonl"
-OUT_HTML = ROOT / "docs" / "index.html"
+OUT_HTML = DATA / "app" / "index.html"        # the app's page: private, may include your runs
+PUBLIC_HTML = ROOT / "docs" / "index.html"     # GitHub Pages copy: map only, never your runs
 
 # --- City of St. John's open ArcGIS server -------------------------------
 CITY = "https://map.stjohns.ca/mapsrv/rest/services"

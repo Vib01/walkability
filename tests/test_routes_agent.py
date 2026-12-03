@@ -232,6 +232,58 @@ class Hills(unittest.TestCase):
         self.assertEqual(down, 0)
 
 
+class Trails(unittest.TestCase):
+    SUMMER = 1784000000  # 2026-07-13
+    WINTER = 1768000000  # 2026-01-09
+
+    def setUp(self):
+        self._orig = (loops.build_map.program_segments, loops.plows.read_log)
+        loops.build_map.program_segments = lambda: PROGRAM
+        loops.plows.read_log = lambda: []
+        walk = grid_walk()
+        walk[2 * 4]["tags"] = {"highway": "path", "name": "River Trail", "surface": "gravel"}  # row 4 is a trail
+        self.G = loops.build_graph(walk, PROGRAM, [])
+        self.start = (LON0 + 3 * DLON, LAT0 + 4 * DLAT)  # on the trail
+
+    def tearDown(self):
+        loops.build_map.program_segments, loops.plows.read_log = self._orig
+
+    def test_is_trail(self):
+        self.assertTrue(loops.is_trail({"highway": "path"}))
+        self.assertTrue(loops.is_trail({"highway": "footway", "name": "Rennie's River Trail"}))
+        self.assertTrue(loops.is_trail({"highway": "footway", "surface": "gravel"}))
+        self.assertFalse(loops.is_trail({"highway": "footway", "footway": "sidewalk", "name": "Some Trail"}))
+        self.assertFalse(loops.is_trail({"highway": "footway"}))
+        self.assertFalse(loops.is_trail({"highway": "residential", "name": "Trail Road"}))
+
+    def test_season(self):
+        calm = {"storm_end": None, "big_storm": False}
+        self.assertTrue(loops.snowy(calm, self.WINTER))
+        self.assertFalse(loops.snowy(calm, self.SUMMER))
+        self.assertTrue(loops.snowy({"storm_end": self.SUMMER, "big_storm": False}, self.SUMMER))  # storm set
+        self.assertFalse(loops.snowy(calm, self.WINTER, bare_trails=True))  # the runner knows best
+
+    def test_trail_mode_uses_trails_only_when_bare(self):
+        calm = {"storm_end": None, "big_storm": False}
+        plan = lambda at, **kw: loops.plan_loop(self.G, self.start, 2.4, cond=calm, at=at, gpx=False, **kw)
+        summer = plan(self.SUMMER, trails=True)
+        winter = plan(self.WINTER, trails=True)
+        bare = plan(self.WINTER, trails=True, bare_trails=True)
+        self.assertFalse(summer["snow_on_trails"])
+        self.assertTrue(winter["snow_on_trails"])
+        self.assertGreater(summer["loops"][0]["trail_km"], 0.5)
+        self.assertGreater(bare["loops"][0]["trail_km"], 0.5)
+        self.assertLess(winter["loops"][0]["trail_km"], summer["loops"][0]["trail_km"])
+
+    def test_trail_words(self):
+        from winter_run_map.coach_free import parse
+        self.assertTrue(parse("10k trail run from MUN")["trails"])
+        r = parse("8k from Bannerman Park on trails, no snow")
+        self.assertEqual((r["start"], r["trails"], r["bare_trails"]), ("bannerman park", True, True))
+        self.assertEqual(parse("6k off-road from Signal Hill")["start"], "signal hill")
+        self.assertNotIn("trails", parse("10k from MUN, flat"))
+
+
 class Terrain(unittest.TestCase):
     def test_bilinear_sampling_and_bounds(self):
         import numpy as np

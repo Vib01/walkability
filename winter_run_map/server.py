@@ -11,6 +11,7 @@ Endpoints (JSON):
     GET  /gpx/<file>.gpx   download a planned loop for your watch
 """
 import functools
+import gzip
 import http.server
 import json
 import os
@@ -57,7 +58,8 @@ def _plan_for_ui(plan):
     """Trim a plan to what the browser draws: lat/lon pairs, stats, GPX link."""
     if not plan:
         return None
-    out = {"start": plan["start"], "start_latlon": plan["start_lonlat"][::-1], "loops": []}
+    out = {"start": plan["start"], "start_latlon": plan["start_lonlat"][::-1],
+           "snow_on_trails": plan.get("snow_on_trails", True), "loops": []}
     for l in plan["loops"]:
         item = {k: v for k, v in l.items() if k not in ("coords", "gpx")}
         item["latlon"] = [[round(y, 5), round(x, 5)] for x, y in l["coords"]]
@@ -91,6 +93,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             raise ValueError("request too large")
         return json.loads(self.rfile.read(n) or b"{}")
 
+    _gz = {}  # (mtime) -> compressed page: the map data is ~3 MB raw, ~5x smaller gzipped
+
+    def _gzip_page(self):
+        f = config.OUT_HTML
+        if not f.is_file():
+            return super().do_GET()
+        key = f.stat().st_mtime
+        if key not in Handler._gz:
+            Handler._gz = {key: gzip.compress(f.read_bytes(), compresslevel=6)}
+        body = Handler._gz[key]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
     # ---- routes ---------------------------------------------------------
     def do_GET(self):
         path = urlparse(self.path).path
@@ -102,6 +122,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 "home_set": places.home() is not None,
                 "storm_end": cond["storm_end"], "big_storm": cond["big_storm"],
             })
+        if path in ("/", "/index.html") and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            return self._gzip_page()
         if path.startswith("/gpx/"):
             name = unquote(path[5:])
             f = loops.ROUTES / name
@@ -123,7 +145,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             body = self._body()
             if path == "/api/plan":
                 tb = Toolbox()
-                args = {k: body.get(k) for k in ("start", "km", "avoid_steep", "prefer_lit", "hilly",
+                args = {k: body.get(k) for k in ("start", "km", "avoid_steep", "prefer_lit", "hilly", "trails", "bare_trails",
                                                  "storm_ended_at", "big_storm", "run_at") if body.get(k) not in (None, "")}
                 if not args.get("start"):
                     raise ValueError("Pick a start point.")

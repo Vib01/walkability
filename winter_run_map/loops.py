@@ -7,6 +7,7 @@ agent (Block 9) only ever describes routes that came out of here.
 """
 import math
 import pickle
+import re
 import time
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -20,7 +21,7 @@ from .geo import dist_m, line_length_m, lines_of, point_line_dist_m, to_xy
 WALK_RAW = config.RAW / "walk_osm.json"
 GRAPH_PKL = config.DATA / "walk_graph.pkl"
 ROUTES = config.DATA / "routes"
-GRAPH_VERSION = 2  # 2: elevation + grades
+GRAPH_VERSION = 3  # 2: elevation + grades, 3: trail edges
 
 WALK_QUERY = (
     '[out:json][timeout:240];'
@@ -38,6 +39,28 @@ COST = {
 }
 UNPLANNED_COST = {"storm": 3.0, "calm": 1.4}   # streets/paths not in the City program
 GOOD = {"plowed", "likely", "groomed", "program"}
+TRAIL_MODE_DISCOUNT = 0.45  # "Trails" option: a trail metre costs under half a street metre
+UNPAVED = {"gravel", "fine_gravel", "unpaved", "ground", "dirt", "earth", "compacted", "grass", "wood", "mud", "rock", "pebblestone"}
+_TRAIL_NAME = re.compile(r"trail|walk\b|path\b|river|pond|concourse|railway|shared use|\bsup\b|loop|lookout|brook|wetland|arboretum", re.I)
+
+
+def is_trail(tags):
+    """Paths, tracks, unpaved walkways and the named Grand Concourse-style walkways - not sidewalks."""
+    if tags.get("footway") in ("sidewalk", "crossing", "traffic_island", "access_aisle"):
+        return False
+    h = tags.get("highway")
+    if h in ("path", "track", "bridleway"):
+        return True
+    if h in ("footway", "cycleway", "pedestrian"):
+        return tags.get("surface") in UNPAVED or bool(_TRAIL_NAME.search(tags.get("name", "")))
+    return False
+
+
+def snowy(cond, at, bare_trails=None):
+    """Are ungroomed trails snow-covered? The runner can say so; otherwise winter months or a storm."""
+    if bare_trails is not None:
+        return not bare_trails
+    return cond["storm_end"] is not None or datetime.fromtimestamp(at).month in config.WINTER_MONTHS
 MATCH_M = 20
 
 
@@ -145,7 +168,8 @@ def build_graph(walk_elements, program_feats, trail_feats):
                 G.add_edge(u, v, length=length, coords=piece, name=tags.get("name", ""),
                            highway=tags.get("highway", ""), lit=tags.get("lit") == "yes",
                            oid=oid, priority=str(p.get("Priority") or "4") if oid else None,
-                           steep=p.get("Steep") == "Y", trail=trail)
+                           steep=p.get("Steep") == "Y", trail=trail,
+                           is_trail=is_trail(tags), surface=tags.get("surface", ""))
                 G.nodes[u]["xy"], G.nodes[v]["xy"] = piece[0], piece[-1]
     # keep the largest connected piece so every start can reach every turnaround
     big = max(nx.connected_components(G), key=len)
@@ -228,30 +252,38 @@ def edge_status(d, cond, passes, at):
         return "program" if st == "priority" else st
     if d["trail"]:
         return "groomed"
+    if d.get("is_trail"):
+        return "trail"
     return "unplanned"
 
 
-def apply_costs(G, cond, at, avoid_steep=False, prefer_lit=False, hilly=False):
+def apply_costs(G, cond, at, avoid_steep=False, prefer_lit=False, hilly=False, trails=False, bare_trails=None):
     passes = plows.last_pass_per_segment(build_map.program_segments(), plows.read_log())
     storm = "storm" if cond["storm_end"] is not None else "calm"
+    snow = snowy(cond, at, bare_trails)
+    G.graph["snowy"] = snow
     for u, v, d in G.edges(data=True):
         st = edge_status(d, cond, passes, at)
-        c = COST.get(st, UNPLANNED_COST[storm])
+        if st == "trail":
+            # snow: ungroomed trail is snow-packed, rough and often remote. Bare: great running.
+            c = UNPLANNED_COST[storm] * 2.5 if snow else 1.0
+        else:
+            c = COST.get(st, UNPLANNED_COST[storm])
+        if trails and (st == "groomed" or (st == "trail" and not snow)):
+            c *= TRAIL_MODE_DISCOUNT
         g = d.get("grade", 0.0)
         if avoid_steep:
             if d["steep"]:
                 c *= 6.0  # > the 5x re-use penalty: re-running a street beats an icy hill
             c *= 1 + 40 * max(0.0, g - 0.03)  # 6% grade -> 2.2x, 10% -> 3.8x
-        elif hilly and not (st == "unplanned" and d["highway"] in ("path", "track", "steps")):
-            # hardest: climbing is *cheaper* (9% -> 0.4x) - on streets and groomed trails only,
-            # never a discount onto ungroomed backcountry trail in winter
+        elif hilly and d["highway"] != "steps" and not (st == "trail" and snow):
+            # hardest: climbing is *cheaper* (9% -> 0.4x) - never a discount onto
+            # snowed-in backcountry trail
             c *= max(0.3, 1 - 8 * max(0.0, g - 0.015))
         elif d["steep"]:
             c *= 1.2
         if d["highway"] == "steps":
             c *= 4.0
-        if st == "unplanned" and d["highway"] in ("path", "track"):
-            c *= 2.5  # ungroomed trail in winter: snow-packed, rough, often remote
         if prefer_lit and not d["lit"] and not d["oid"]:  # program streets are main roads: lit
             c *= 2.0
         d["status"], d["w"] = st, d["length"] * c
@@ -304,10 +336,11 @@ def summarise(G, path):
         if label and (not names or names[-1] != label):
             names.append(label)
         coords.extend(_edge_coords(G, u, v)[1:])
-    good = sum(km_by[s] for s in GOOD)
+    good = sum(km_by[s] for s in (GOOD if G.graph.get("snowy", True) else GOOD | {"trail"}))
     return {
         "km": round(total / 1000, 2),
         "pct_cleared_or_groomed": round(100 * good / (total / 1000), 0) if total else 0,
+        "trail_km": round(km_by["trail"] + km_by["groomed"], 2),
         "km_by_status": {k: round(v, 2) for k, v in km_by.most_common()},
         "steep_m": round(steep_m),
         "climb_m": round(climb),
@@ -342,11 +375,11 @@ def write_gpx(coords, name, folder=ROUTES):
 
 
 def plan_loop(G, start_lonlat, target_km, *, cond=None, at=None, avoid_steep=False,
-              prefer_lit=False, hilly=False, n=3, gpx=True):
+              prefer_lit=False, hilly=False, trails=False, bare_trails=None, n=3, gpx=True):
     """Up to n candidate loops: out on the cheapest way, back a different way."""
     cond = cond or score.load_conditions()
     at = at or time.time()
-    apply_costs(G, cond, at, avoid_steep and not hilly, prefer_lit, hilly)
+    apply_costs(G, cond, at, avoid_steep and not hilly, prefer_lit, hilly, trails, bare_trails)
     src, snap_m = nearest_node(G, start_lonlat)
     if snap_m > MAX_SNAP_M:  # e.g. a tap on the harbour: don't silently start somewhere else
         raise ValueError(f"That start is {snap_m / 1000:.1f} km from the nearest street or path. "
@@ -415,4 +448,4 @@ def plan_loop(G, start_lonlat, target_km, *, cond=None, at=None, avoid_steep=Fal
         l.pop("_edges")
         if gpx:
             l["gpx"] = str(write_gpx(l["coords"], f"loop_{stamp}_{l['id']}_{l['km']:.1f}km"))
-    return {"start_snapped_m": round(snap_m), "loops": picked}
+    return {"start_snapped_m": round(snap_m), "snow_on_trails": G.graph["snowy"], "loops": picked}

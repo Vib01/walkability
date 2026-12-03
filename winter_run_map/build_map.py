@@ -53,21 +53,50 @@ def prepare_sidewalks(sidewalks, school_zones, pings):
     return {"type": "FeatureCollection", "features": out}, passes
 
 
-def build(runs_fc=None, out=None, now=None):
+def _other_trails():
+    """Every trail in the walk network (paths, tracks, river walks, East Coast Trail), for the
+    'All trails' layer. Groomed ones are drawn separately on top. Empty until fetch-walk."""
+    from . import loops  # loops imports this module
+    if not loops.WALK_RAW.exists():
+        return {"type": "FeatureCollection", "features": []}
+    feats = []
+    for w in json.loads(loops.WALK_RAW.read_text(encoding="utf-8"))["elements"]:
+        tags = w.get("tags", {})
+        if not loops.is_trail(tags) or len(w.get("geometry") or []) < 2:
+            continue
+        coords = []  # ~10 m precision is plenty for drawing, and keeps the page light for phones
+        for p in w["geometry"]:
+            c = [round(p["lon"], 4), round(p["lat"], 4)]
+            if not coords or c != coords[-1]:
+                coords.append(c)
+        if len(coords) < 2:
+            continue
+        feats.append({"type": "Feature", "geometry": {"type": "LineString", "coordinates": coords},
+                      "properties": {"name": tags.get("name", ""), "surface": tags.get("surface", ""),
+                                     "kind": tags.get("highway", "")}})
+    return {"type": "FeatureCollection", "features": feats}
+
+
+def build(runs_fc=None, out=None, now=None, public=False):
+    """public=True: the GitHub Pages copy. Never includes runs (they'd show where you live)."""
+    if public:
+        runs_fc = None
     out = Path(out or config.OUT_HTML)
     now = now or time.time()
     pings = plows.read_log()
     sidewalks, passes = prepare_sidewalks(_load("sidewalks"), _load("school_zones"), pings)
     trails = _load("trails")
     trail_km = sum(line_length_m(l) for f in trails["features"] for l in lines_of(f["geometry"])) / 1000
+    other_trails = _other_trails()
     recent = [dict(p, sw=plows.is_sidewalk_machine(p["type"]))
               for p in pings if p["t"] >= now - 3 * 86400][-5000:]
     data = {
         "built": datetime.fromtimestamp(now, tz=timezone.utc).isoformat(),
         "clearHours": config.CLEAR_HOURS, "bigFactor": config.BIG_STORM_FACTOR,
-        "sidewalks": sidewalks, "trails": trails, "trailKm": trail_km,
+        "sidewalks": sidewalks, "trails": trails, "trailKm": trail_km, "otherTrails": other_trails,
         "runs": runs_fc or {"type": "FeatureCollection", "features": []},
         "recentPings": recent,
+        "public": public,
     }
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     html = (WEB / "template.html").read_text(encoding="utf-8")

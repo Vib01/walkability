@@ -117,6 +117,8 @@
     <div class="note" id="hardWarn" style="display:none;color:#b35c00">Hardest goes looking for hills. Steep sidewalks are the iciest after snow: wear traction, and take the descents easy.</div>
     <div class="chips">
       <label class="chip"><input type="checkbox" id="optLit"> Prefer lit streets</label>
+      <label class="chip"><input type="checkbox" id="optTrails"> Trails</label>
+      <label class="chip" id="bareChip" style="display:none"><input type="checkbox" id="optBare"> Trails are bare (no snow)</label>
     </div>
     <div class="note" id="stormNote"></div>
     <button class="go" id="planBtn">Find routes</button>
@@ -131,6 +133,7 @@
       <span class="chip">10k from MUN, flat, it's dark</span>
       <span class="chip">5k from Quidi Vidi</span>
       <span class="chip">hardest 8k from downtown</span>
+      <span class="chip">10k trail run from Bowring Park</span>
       <span class="chip">make it 8k</span>
     </div>
     <div class="chatbox"><input type="text" id="chatIn" placeholder="e.g. 12k from Bannerman Park, avoid hills"><button id="chatSend">Send</button></div>
@@ -219,10 +222,15 @@ const plowDots = L.layerGroup(DATA.recentPings.map(p => L.circleMarker([p.lat, p
   radius: 3, color: p.sw ? "#00692f" : "#495057", weight: 1, fillOpacity: 0.7,
 }).bindPopup(`<b>${esc(p.vehicle)}</b>${esc(p.type)}<br>${new Date(p.t * 1000).toLocaleString()}`)));
 
+const otherTrails = L.geoJSON(DATA.otherTrails || { type: "FeatureCollection", features: [] }, {
+  style: { color: "#8d5b2c", weight: 2, dashArray: "3 4", opacity: 0.75 },
+  onEachFeature: (f, l) => l.bindPopup(`<b>${esc(f.properties.name || "Trail")}</b>` +
+    `${esc(f.properties.kind)}${f.properties.surface ? ", " + esc(f.properties.surface) : ""}<br>Not groomed: snowy in winter`),
+});
 [runsOther, runsWinter, trails, sidewalks].forEach(l => l.addTo(map));
 L.control.layers({ "Light grey": esriGray, "OpenStreetMap": osm, "Satellite": esriImagery }, {
-  "Cleared-sidewalk network": sidewalks, "Groomed trails": trails,
-  "My winter runs": runsWinter, "My other runs": runsOther, "Plow GPS pings (last 3 days)": plowDots,
+  "Cleared-sidewalk network": sidewalks, "Groomed trails": trails, "All trails (not groomed)": otherTrails,
+  ...(DATA.public ? {} : { "My winter runs": runsWinter, "My other runs": runsOther }), "Plow GPS pings (last 3 days)": plowDots,
 }, { position: "topright", collapsed: false }).addTo(map);
 
 // ---- render -------------------------------------------------------------
@@ -253,7 +261,8 @@ function render() {
     $("stats").textContent = `${good.toFixed(1)} km of program sidewalk likely runnable, plus ${DATA.trailKm.toFixed(1)} km of groomed trail.`;
   }
   L_.innerHTML += `<div><span class="sw" style="border-color:#0b7285;border-top-style:dashed"></span>Groomed trail</div>` +
-    `<div><span class="sw" style="border-color:#7048e8"></span>My winter runs (${runsWinter.getLayers().length})</div>` +
+    `<div><span class="sw" style="border-color:#8d5b2c;border-top-style:dotted"></span>Other trail (not groomed)</div>` +
+    (DATA.public ? "" : `<div><span class="sw" style="border-color:#7048e8"></span>My winter runs (${runsWinter.getLayers().length})</div>`) +
     `<div><span class="sw" style="border-top:3px dotted #555"></span>Dotted = steep (icy)</div>`;
 }
 
@@ -267,9 +276,18 @@ render();
 const ROUTE_COLOR = "#e8590c";  // every loop the same colour; the selected one is drawn bold
 const ROUTE_COLORS = [ROUTE_COLOR, ROUTE_COLOR, ROUTE_COLOR];
 const STATUS_COLORS = { plowed: "#00692f", likely: "#2fb344", program: "#2fb344", groomed: "#0b7285",
-  progress: "#f59f00", not_yet: "#d63939", ongoing: "#868e96", unplanned: "#adb5bd" };
+  progress: "#f59f00", not_yet: "#d63939", ongoing: "#868e96", unplanned: "#adb5bd", trail: "#8d5b2c" };
 const STATUS_WORDS = { plowed: "plowed (GPS)", likely: "likely cleared", program: "City-cleared route", groomed: "groomed trail",
-  progress: "being cleared", not_yet: "not cleared yet", ongoing: "storm ongoing", unplanned: "not in City program" };
+  progress: "being cleared", not_yet: "not cleared yet", ongoing: "storm ongoing", unplanned: "not in City program", trail: "trail" };
+const WINTER_MONTHS = [12, 1, 2, 3];  // same as config.WINTER_MONTHS
+function snowSeason() {
+  const at = $("runAt").value ? new Date($("runAt").value) : new Date();
+  return !!$("stormEnd").value || WINTER_MONTHS.includes(at.getMonth() + 1);
+}
+function updateTrailUI() {  // "Trails are bare" only matters when we'd otherwise assume snow
+  $("bareChip").style.display = $("optTrails").checked && snowSeason() ? "" : "none";
+  localStorage.setItem("wrmTrails", JSON.stringify({ on: $("optTrails").checked, bare: $("optBare").checked }));
+}
 const routeLayer = L.layerGroup().addTo(map);
 let routeLines = [], server = false, startDot = null;  // startDot: the start of the routes on screen
 const session = localStorage.getItem("wrmSession") || Math.random().toString(36).slice(2);
@@ -321,12 +339,15 @@ function drawPlan(plan, focus = 0) {
     const total = Object.values(l.km_by_status).reduce((a, b) => a + b, 0) || 1;
     const bar = Object.entries(l.km_by_status).map(([k, v]) =>
       `<span title="${STATUS_WORDS[k] || k}: ${v.toFixed(1)} km" style="width:${100 * v / total}%;background:${STATUS_COLORS[k] || "#ccc"}"></span>`).join("");
-    const risky = ["not_yet", "progress", "ongoing", "unplanned"].filter(k => (l.km_by_status[k] || 0) >= 0.1)
-      .map(k => `${l.km_by_status[k].toFixed(1)} km ${STATUS_WORDS[k]}`).join(", ");
+    const snowyTrails = plan.snow_on_trails !== false;
+    const risky = ["not_yet", "progress", "ongoing", "unplanned", ...(snowyTrails ? ["trail"] : [])]
+      .filter(k => (l.km_by_status[k] || 0) >= 0.1)
+      .map(k => `${l.km_by_status[k].toFixed(1)} km ${k === "trail" ? "ungroomed trail (likely snowy)" : STATUS_WORDS[k]}`).join(", ");
+    const trailFact = (l.trail_km || 0) >= 0.1 ? ` · <b>${l.trail_km.toFixed(1)} km trail</b>` : "";
     return `<div class="card ${i === focus ? "on" : ""}" style="--c:${ROUTE_COLORS[i % 3]}" data-i="${i}">
       <h3><span class="dot"></span>Loop ${l.id} ${i === 0 ? '<span class="best">BEST</span>' : ""}<span class="km">${l.km.toFixed(1)} km</span></h3>
       <div class="bar">${bar}</div>
-      <div class="facts">${l.pct_cleared_or_groomed.toFixed(0)}% cleared/groomed · <b>${l.climb_m ?? 0} m climb</b> (max ${l.max_grade_pct ?? 0}%) · ${l.pct_lit}% lit · heads ${l.direction}</div>
+      <div class="facts">${l.pct_cleared_or_groomed.toFixed(0)}% cleared/groomed · <b>${l.climb_m ?? 0} m climb</b> (max ${l.max_grade_pct ?? 0}%)${trailFact} · ${l.pct_lit}% lit · heads ${l.direction}</div>
       ${risky ? `<div class="facts" style="color:#b35c00">Caution: ${risky}</div>` : ""}
       <div class="via">via ${l.via.map(esc).join(" › ")}</div>
       ${l.gpx_url ? `<a class="dl" href="${l.gpx_url}" download>Download GPX for your watch</a>` : ""}
@@ -469,7 +490,9 @@ $("planBtn").onclick = async () => {
     const start = await startValue();
     if (!start) throw new Error("Type an address or pick a place.");
     const { plan } = await api("/api/plan", { start, km: +$("km").value, avoid_steep: styleVal() === "flat", hilly: styleVal() === "hilly",
-      prefer_lit: $("optLit").checked, ...stormArgs() });
+      prefer_lit: $("optLit").checked, trails: $("optTrails").checked,
+      ...($("optTrails").checked && $("optBare").checked && snowSeason() ? { bare_trails: true } : {}), ...stormArgs() });
+    if ($("optTrails").checked) otherTrails.addTo(map);  // show where the trails are
     drawPlan(plan);
   } catch (e) { $("planErr").textContent = e.message; }
   finally { $("planBtn").disabled = false; $("planBtn").textContent = "Find routes"; }
@@ -509,9 +532,25 @@ $("clearStorm").addEventListener("click", pushStorm);
 (async () => {
   const hour = new Date().getHours();
   $("optLit").checked = hour < 8 || hour >= 16;  // dark-ish in a St. John's winter
+  { const tr = JSON.parse(localStorage.getItem("wrmTrails") || "{}"); $("optTrails").checked = !!tr.on; $("optBare").checked = !!tr.bare; }
+  ["optTrails", "optBare"].forEach(id => $(id).addEventListener("change", updateTrailUI));
+  ["stormEnd", "runAt"].forEach(id => $(id).addEventListener("input", updateTrailUI));
+  ["clearStorm", "nowBtn", "tmrwBtn"].forEach(id => $(id).addEventListener("click", updateTrailUI));
+  updateTrailUI();
   const km = localStorage.getItem("wrmKm"); if (km) { $("km").value = km; $("kmOut").textContent = km + " km"; }
   let info;
-  try { info = await api("/api/info"); server = true; } catch { server = false; }
+  if (!DATA.public) { try { info = await api("/api/info"); server = true; } catch { server = false; } }
+  if (DATA.public) {  // GitHub Pages: a static map, there's no planner to talk to
+    $("noServer").innerHTML = "This is the online map: cleared sidewalks, trails and storm timing. " +
+      "Route planning and the coach run on your own computer (they need the street network and, " +
+      "optionally, an AI key). Get them from <a href='https://github.com/Vib01/walkability'>the GitHub repo</a>: " +
+      "<code>python run.py fetch</code>, then <code>python run.py serve</code>.";
+    $("noServer").className = "note";
+    [...$("tab-plan").children].forEach(el => { if (el.id !== "noServer") el.style.display = "none"; });
+    [...$("tab-chat").children].forEach(el => el.style.display = "none");
+    $("tab-chat").insertAdjacentHTML("afterbegin", `<div class="note">${$("noServer").innerHTML}</div>`);
+    document.querySelector('[data-tab="cond"]').click();  // the useful tab online
+  }
   if (!server) {
     $("noServer").style.display = "block"; $("planBtn").disabled = true; $("chatSend").disabled = true;
     $("coachKind").textContent = "app not running"; updateStormNote(); return;

@@ -27,7 +27,11 @@ How to work:
 - If they tell you when the snow stopped, pass it as storm_ended_at (local time, "YYYY-MM-DDTHH:MM").
 - Translate their words into parameters: "flat"/"icy"/"avoid hills" -> avoid_steep=true;
   "hardest"/"hilly"/"hill workout"/"max climbing"/"make it hurt" -> hilly=true;
-  "dark"/"early"/"evening" or get_conditions says it's dark -> prefer_lit=true.
+  "dark"/"early"/"evening" or get_conditions says it's dark -> prefer_lit=true;
+  "trail"/"trails"/"off-road"/"dirt"/"East Coast Trail" -> trails=true;
+  "no snow"/"trails are bare"/"dry trails" -> bare_trails=true.
+- Trails: when snow_on_trails is true, only groomed trails are safe; ungroomed "trail" km are
+  snow-covered, so name them as a risk. When it's false, trails are good running - say so.
 - For hilly runs, if get_conditions shows a storm ended recently, warn plainly that steep sidewalks
   are the iciest ones. If no storm is set, don't call it a post-storm run.
 
@@ -69,7 +73,8 @@ TOOLS = [
         "description": ("Plan up to 3 candidate running loops on the real street/trail network, routed to "
                         "prefer cleared sidewalks and groomed trails. Each loop has km, "
                         "pct_cleared_or_groomed, km_by_status, climb_m (total ascent), max_grade_pct, steep_m, pct_lit, via (street/trail names "
-                        "in order), direction, and a GPX file path for the watch."),
+                        "in order), trail_km, direction, and a GPX file path for the watch. "
+                        "snow_on_trails says whether ungroomed trails were treated as snowy."),
         "input_schema": {
             "type": "object",
             "properties": {
@@ -78,6 +83,9 @@ TOOLS = [
                 "avoid_steep": {"type": "boolean", "description": "Avoid hills: penalise steep grades and City-flagged steep streets."},
                 "hilly": {"type": "boolean", "description": "Hardest run: seek out as much climbing as possible (hill training)."},
                 "prefer_lit": {"type": "boolean", "description": "Prefer lit streets/paths (dark runs)."},
+                "trails": {"type": "boolean", "description": ("Trail run: seek out paths and trails (Grand Concourse walkways, "
+                           "river trails, East Coast Trail). With snow on the ground only groomed trails count.")},
+                "bare_trails": {"type": "boolean", "description": "The runner says the trails have no snow (overrides the season)."},
                 "run_at": {"type": "string", "description": "When they'll run, local 'YYYY-MM-DDTHH:MM'. Default now."},
                 "storm_ended_at": {"type": "string", "description": "When the snow stopped, if the runner said so."},
                 "big_storm": {"type": "boolean"},
@@ -139,6 +147,7 @@ class Toolbox:
             "now_local": nowdt.strftime("%a %Y-%m-%d %H:%M"),
             "sunrise": rise.strftime("%H:%M"), "sunset": sett.strftime("%H:%M"),
             "is_dark_now": not (rise <= nowdt <= sett),
+            "snow_on_trails_assumed": loops.snowy(c, now),
             "clearing_hours_by_priority_estimate": config.CLEAR_HOURS,
         }
         segs = build_map.program_segments()
@@ -170,7 +179,7 @@ class Toolbox:
         return {"label": label, "lat": round(lat, 5), "lon": round(lon, 5)}
 
     def plan_loop(self, start, km, avoid_steep=False, prefer_lit=False, run_at=None,
-                  storm_ended_at=None, big_storm=None, hilly=False):
+                  storm_ended_at=None, big_storm=None, hilly=False, trails=False, bare_trails=None):
         km = float(km)
         if not 2 <= km <= 42:
             raise ValueError("km must be between 2 and 42")
@@ -181,7 +190,8 @@ class Toolbox:
         with _GRAPH_LOCK:  # costs are written onto the shared graph
             res = loops.plan_loop(self.G, (lon, lat), km, cond=self._cond(storm_ended_at, big_storm),
                                   at=_ts(run_at) or time.time(), avoid_steep=bool(avoid_steep),
-                                  prefer_lit=bool(prefer_lit), hilly=bool(hilly))
+                                  prefer_lit=bool(prefer_lit), hilly=bool(hilly), trails=bool(trails),
+                                  bare_trails=None if bare_trails is None else bool(bare_trails))
         # full version (with geometry) for the map UI...
         self.last_plan = {"start": label, "start_lonlat": [lon, lat], **copy.deepcopy(res)}
         self.last_loops = self.last_plan["loops"]

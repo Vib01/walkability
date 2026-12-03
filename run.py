@@ -2,7 +2,8 @@
 
 Data
   python run.py fetch                    # City sidewalks + groomed trails + walk network (once a season)
-  python run.py build --runs <folder>    # make docs/index.html (add your TCX/GPX folder)
+  python run.py build --runs <folder>    # make the app page (add your TCX/GPX folder; stays private)
+  python run.py publish                  # public map for GitHub Pages -> docs/index.html (never your runs)
   python run.py serve [--lan [--https]]  # THE APP: map + route planner + coach at http://localhost:8000
   python run.py log-plows [--every 120]  # leave running during a storm
   python run.py plow-types               # which vehicle types the City reports
@@ -22,7 +23,7 @@ import sys
 
 from winter_run_map import build_map, config, fetch_city, fetch_trails, plows, runs, score
 
-COMMANDS = ["fetch", "fetch-trails", "fetch-walk", "build", "all", "serve", "log-plows", "plow-types",
+COMMANDS = ["fetch", "fetch-trails", "fetch-walk", "build", "publish", "all", "serve", "log-plows", "plow-types",
             "storm-ended", "set-home", "loop", "ask", "coach", "gemini"]
 
 
@@ -90,6 +91,11 @@ def main(argv=None):
     if a.cmd in ("build", "all", "serve"):
         print("Building map...")
         build_map.build(_runs(a.runs) if a.runs else _cached_runs())
+    if a.cmd == "publish":
+        print("Building the public map (no runs, no home)...")
+        build_map.build(None, out=config.PUBLIC_HTML, public=True)
+        (config.PUBLIC_HTML.parent / ".nojekyll").write_text("")
+        print("Commit docs/ and push; GitHub Pages serves it (Settings > Pages > main /docs).")
     if a.cmd == "serve":
         from winter_run_map.server import serve
         serve(a.port, lan=a.lan, https=a.https)

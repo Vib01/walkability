@@ -34,6 +34,16 @@ In the map:
 - **I want to run at** — now, or e.g. tomorrow at 6 am, to plan ahead.
 - Colours: dark green = a sidewalk plow's GPS passed after the snow stopped; green = likely clear; amber = in progress; red = not yet; grey = storm ongoing. A dotted line means steep, so expect ice.
 
+## Trails
+
+Tick **Trails** (or say "trail run" to the coach) and routes go looking for paths: the Grand Concourse walkways, Rennie's River, Long Pond and the Pippy Park trails, the Waterford River Walk and T'Railway, North Head and the East Coast Trail. About 300 km of trail from OpenStreetMap. The **All trails** map layer shows them.
+
+Snow decides what counts. From December to March, or whenever a storm is set, only **groomed** trails get the trail bonus, and any ungroomed trail on a route is flagged "likely snowy". If the ground is actually bare, tick **Trails are bare** (or tell the coach "no snow"). From April to November every trail counts.
+
+## Online map (GitHub Pages)
+
+`python run.py publish` writes a public, map-only copy to `docs/`. Commit and push it, and GitHub Pages (Settings > Pages > Deploy from branch: `main`, folder `/docs`) serves it at https://vib01.github.io/walkability/. It shows the cleared-sidewalk network, trails, and storm timing. Route planning and the coaches need the Python app, so the online page explains how to run it instead. Your runs are never included: they would show where you live. Rerun `publish` and push to update the online map (for example after `fetch` or during a storm with fresh plow logs).
+
 ## During a storm: log the plows
 
 The City map only shows where plows are right now. To build up a history, leave this running:
@@ -49,7 +59,8 @@ Run `python run.py plow-types` during a storm and check which `VehicleType` valu
 |---|---|
 | `python run.py fetch` | Downloads the City layers and OSM trails (once a season is enough) |
 | `python run.py fetch-trails` | Downloads only the trails (Overpass is slow, about 2 min) |
-| `python run.py build [--runs DIR]` | Rebuilds `docs/index.html`. Without `--runs` it reuses the last runs |
+| `python run.py build [--runs DIR]` | Rebuilds the app page (`data/app/`, private). Without `--runs` it reuses the last runs |
+| `python run.py publish` | Builds the public map for GitHub Pages into `docs/`. It never includes your runs |
 | `python run.py log-plows` | Plow logger. Appends to `data/plow_log.jsonl` |
 | `python -m unittest discover tests` | Offline tests (the JS scoring test needs Node) |
 
@@ -127,4 +138,4 @@ Claude (`claude-sonnet-5-5`; change it with the `WRM_MODEL` env var) has three t
 **Known limitation:** OSM maps many main roads with separate sidewalk lines. A "different way back" can therefore be the opposite sidewalk of the same road, which makes it effectively out-and-back. Check the `via` list, or the GPX file, if you want a true loop.
 
 ## Next ideas
-Show planned loops on the map, lit-street overlay from OSM `lit=yes`, runner ice reports, true loop finding (beyond out-and-back).
+Lit-street overlay from OSM `lit=yes`, runner ice reports, true loop finding (beyond out-and-back).

@@ -15,12 +15,15 @@ STEEP_WORDS = r"\b(flat|no hills?|avoid(ing)? hills?|not hilly|icy|ice|slippery|
 HILL_WORDS = (r"\b(hardest|hard(est)? run|hilly|hills?|hill (workout|training|repeats)|max(imum)? climb\w*|"
               r"climb\w*|elevation|make it hurt|brutal|tough(est)?)\b")
 DARK_WORDS = r"\b(dark|night|evening|late|early|before work|headlamp|lit|lights?)\b"
-STOP_WORDS = r"(,|\.|;|\bavoid|\bflat|\bhard|\bhill|\bmax|\bclimb|\btough|\bbrutal|\bit'?s\b|\bin the\b|\bbefore\b|\bafter\b|\btonight|\btomorrow|\bthis\b|\bwith\b|\bno\b|\bplease|\band\b|$)"
+TRAIL_WORDS = r"\b(trails?|trail run\w*|off-?road|dirt|gravel|woods|east coast trail|grand concourse)\b"
+BARE_WORDS = r"\b(no snow|snow'?s gone|bare|dry trails?|trails? (are|is) (dry|clear|bare)|snow-?free)\b"
+STOP_WORDS = r"(,|\.|;|\bon (?:the )?trails?\b|\btrails?\b|\boff-?road|\bavoid|\bflat|\bhard|\bhill|\bmax|\bclimb|\btough|\bbrutal|\bit'?s\b|\bin the\b|\bbefore\b|\bafter\b|\btonight|\btomorrow|\bthis\b|\bwith\b|\bno\b|\bplease|\band\b|$)"
 
 STATUS_WORDS = {
     "plowed": "plowed (GPS-confirmed)", "likely": "likely cleared", "program": "City-cleared route",
     "groomed": "groomed trail", "progress": "still being cleared", "not_yet": "not cleared yet",
     "ongoing": "storm still going", "unplanned": "outside the City's sidewalk program",
+    "trail": "ungroomed trail",
 }
 
 
@@ -51,6 +54,11 @@ def parse(text, now=None):
     m = re.search(r"\b(?:from|starting (?:at|from)|start(?:ing)? at|leaving from|near)\s+(.+?)\s*" + STOP_WORDS, t)
     if m:
         req["start"] = m.group(1).strip(" '\"")
+        # a landmark name can contain a stop word ("Signal Hill", "Quidi Vidi Lake Trail"): prefer the landmark
+        after = t[m.start(1):]
+        hit = max((k for k in places.LANDMARKS if after.startswith(k)), key=len, default=None)
+        if hit:
+            req["start"] = hit
     elif re.search(r"\b(home|my house|my place)\b", t):
         req["start"] = "home"
 
@@ -62,6 +70,10 @@ def parse(text, now=None):
         req["avoid_steep"] = False
     if re.search(DARK_WORDS, t):
         req["prefer_lit"] = True
+    if re.search(BARE_WORDS, t):
+        req["bare_trails"] = True
+    if re.search(TRAIL_WORDS, t) or req.get("bare_trails"):
+        req["trails"] = True
 
     # "snow stopped at 7", "stopped snowing around 6am", "snow ended at 22:00"
     m = re.search(r"(?:snow(?:ing)? (?:stopped|ended|finished)|stopped snowing)\D{0,12}?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?", t)
@@ -91,7 +103,8 @@ def describe(loop):
     s = loop["km_by_status"]
     return (f"Loop {loop['id']}: {loop['km']:.1f} km heading {loop['direction']}, "
             f"{loop['pct_cleared_or_groomed']:.0f}% on cleared sidewalk or groomed trail, "
-            f"{loop.get('climb_m', 0)} m climb (max {loop.get('max_grade_pct', 0)}% grade), {loop['pct_lit']}% lit.\n"
+            f"{loop.get('climb_m', 0)} m climb (max {loop.get('max_grade_pct', 0)}% grade), {loop['pct_lit']}% lit"
+            + (f", {loop['trail_km']:.1f} km on trails" if loop.get("trail_km", 0) >= 0.1 else "") + ".\n"
             f"  via {' > '.join(loop['via'][:10])}")
 
 
@@ -131,15 +144,19 @@ class FreeCoach:
             lines.append("No storm set, so routes follow the City's clearing priority. "
                          "Tell me when the snow stopped for a real estimate.")
         flags = [f for f, on in (("avoiding hills", req.get("avoid_steep")), ("finding the hardest climbs", req.get("hilly")),
-                                 ("preferring lit streets", req.get("prefer_lit"))) if on]
+                                 ("preferring lit streets", req.get("prefer_lit")), ("on trails", req.get("trails"))) if on]
         lines.append(f"Planning {req['km']:.1f} km from {res['start']}" + (f", {' and '.join(flags)}" if flags else "") + ".")
         # pick
         lines.append("\nBest pick: " + describe(best))
-        risky = _km_list(best["km_by_status"], ["not_yet", "progress", "ongoing", "unplanned"])
+        risky = _km_list(best["km_by_status"], ["not_yet", "progress", "ongoing", "unplanned"]
+                         + (["trail"] if res.get("snow_on_trails") else []))
         if risky:
             lines.append(f"  Heads up: {risky}.")
         if req.get("hilly") and cond.get("hours_since_snow_stopped") is not None:
             lines.append("  Steep sidewalks are the iciest after a storm. Shorten your stride on the descents, or wear traction.")
+        if req.get("trails"):
+            lines.append("  Snow season, so only groomed trails count. Say \"trails are bare\" if they're clear."
+                         if res.get("snow_on_trails") else "  Trails treated as clear (no snow).")
         if best["steep_m"] > 0 and not req.get("hilly"):
             lines.append(f"  {best['steep_m']} m is on streets the City flags as steep. Expect ice there.")
         lines.append(f"  GPX for your watch: {best['gpx']}")
