@@ -2,11 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Winter Run Map · St. John's</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23e8590c'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<meta name="description" content="Where it's runnable after the snow: cleared sidewalks, groomed trails and run routes in St. John's.">
+<meta name="theme-color" content="#0b3d6e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Run Map">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <style>
   html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d2433; }
   #map { position: absolute; inset: 0; }
@@ -77,9 +85,15 @@
   .chatbox input { flex: 1; }
   .chatbox button { padding: 0 14px; font: inherit; font-weight: 700; color: #fff; background: #1864ab; border: 0; border-radius: 8px; cursor: pointer; }
   .badge { font-size: 11px; color: #555; background: #f1f3f5; padding: 2px 7px; border-radius: 8px; }
+  .head h1 { display: flex; align-items: center; gap: 8px; }
+  #installBtn { margin-left: auto; font: inherit; font-size: 12px; font-weight: 700; color: #fff; background: #e8590c;
+                border: 0; border-radius: 14px; padding: 4px 11px; cursor: pointer; }
+  #offline { display: none; font-size: 11px; font-weight: 700; color: #fff; background: #868e96; border-radius: 8px; padding: 1px 7px; }
+  body.offline #offline { display: inline-block; }
   @media (max-width: 600px) {
     .panel { left: 0; right: 0; bottom: 0; top: auto; width: 100%; max-width: 100vw; box-sizing: border-box;
-             max-height: 58%; border-radius: 14px 14px 0 0; }
+             max-height: 58%; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+    .leaflet-top { top: env(safe-area-inset-top); }
     .tabs button { font-size: 12px; white-space: nowrap; }
     .panel *, .panel *::before { min-width: 0; }
     .leaflet-control-layers { display: none; }
@@ -90,7 +104,8 @@
 <div id="map"></div>
 <div class="panel">
   <div class="head">
-    <h1>Winter Run Map</h1>
+    <h1>Winter Run Map <span id="offline">offline</span><button id="installBtn" hidden>Install app</button></h1>
+    <div class="note" id="iosHint" hidden style="margin:0 0 4px">To install: tap Share, then <b>Add to Home Screen</b>.</div>
     <div class="sub" style="margin-bottom:0">St. John's: where it's runnable after the snow</div>
     <div class="tabs">
       <button data-tab="plan" class="on">Plan a run</button>
@@ -172,14 +187,14 @@ const map = L.map("map", { zoomControl: true }).setView([47.5615, -52.7126], 13)
 const CITY_ATTR = " | Sidewalk & plow data: City of St. John's | Trails &copy; OpenStreetMap contributors";
 const esriGray = L.layerGroup([
   L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
-    maxZoom: 16, maxNativeZoom: 16, attribution: "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors" + CITY_ATTR }),
+    maxZoom: 19, maxNativeZoom: 16, crossOrigin: true, attribution: "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors" + CITY_ATTR }),
   L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
-    maxZoom: 19, maxNativeZoom: 16 }),
+    maxZoom: 19, maxNativeZoom: 16, crossOrigin: true }),
 ]);
 const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" + CITY_ATTR });
 const esriImagery = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-  maxZoom: 19, attribution: "Imagery &copy; Esri" + CITY_ATTR });
+  maxZoom: 19, crossOrigin: true, attribution: "Imagery &copy; Esri" + CITY_ATTR });  // crossOrigin: so the offline cache can keep tiles
 esriGray.addTo(map);
 map.options.maxZoom = 19;
 
@@ -528,6 +543,26 @@ function pushStorm() {
 ["stormEnd", "bigStorm"].forEach(id => $(id).addEventListener("input", pushStorm));
 $("clearStorm").addEventListener("click", pushStorm);
 
+// ---- installable app (PWA) ------------------------------------------------------
+if ("serviceWorker" in navigator && window.isSecureContext)  // https or localhost only
+  navigator.serviceWorker.register("sw.js").catch(e => console.warn("offline mode unavailable:", e.message));
+let installEvt = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("installBtn").hidden = false; });
+$("installBtn").onclick = async () => {
+  if (!installEvt) return;
+  installEvt.prompt(); await installEvt.userChoice; installEvt = null; $("installBtn").hidden = true;
+};
+window.addEventListener("appinstalled", () => { $("installBtn").hidden = true; });
+{ // iPhone/iPad Safari has no install prompt: show the manual step once, until installed
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (ios && !standalone && !localStorage.getItem("wrmIosHint")) {
+    $("iosHint").hidden = false; localStorage.setItem("wrmIosHint", "1");
+  }
+}
+const setOnline = () => document.body.classList.toggle("offline", !navigator.onLine);
+addEventListener("online", setOnline); addEventListener("offline", setOnline); setOnline();
+
 // ---- boot
 (async () => {
   const hour = new Date().getHours();
@@ -552,6 +587,11 @@ $("clearStorm").addEventListener("click", pushStorm);
     document.querySelector('[data-tab="cond"]').click();  // the useful tab online
   }
   if (!server) {
+    if (!DATA.public && !navigator.onLine) {  // installed app opened with no signal: the map still works
+      $("noServer").innerHTML = "You're offline. The map and your last clearing data still work; " +
+        "route planning and the coach come back when you're connected.";
+      addEventListener("online", () => location.reload(), { once: true });
+    }
     $("noServer").style.display = "block"; $("planBtn").disabled = true; $("chatSend").disabled = true;
     $("coachKind").textContent = "app not running"; updateStormNote(); return;
   }

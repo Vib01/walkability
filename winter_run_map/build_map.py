@@ -53,6 +53,19 @@ def prepare_sidewalks(sidewalks, school_zones, pings):
     return {"type": "FeatureCollection", "features": out}, passes
 
 
+def _write_pwa(folder, now):
+    """Installable-app files next to the page: manifest, icons, and a service worker stamped
+    with the build time (a new stamp is what tells installed copies to update)."""
+    import shutil
+    (folder / "icons").mkdir(parents=True, exist_ok=True)
+    for f in (WEB / "icons").glob("*.png"):
+        shutil.copyfile(f, folder / "icons" / f.name)
+    shutil.copyfile(WEB / "manifest.webmanifest", folder / "manifest.webmanifest")
+    sw = (WEB / "sw.js").read_text(encoding="utf-8")
+    assert "__VERSION__" in sw
+    (folder / "sw.js").write_text(sw.replace("__VERSION__", str(int(now))), encoding="utf-8")
+
+
 def _other_trails():
     """Every trail in the walk network (paths, tracks, river walks, East Coast Trail), for the
     'All trails' layer. Groomed ones are drawn separately on top. Empty until fetch-walk."""
@@ -105,6 +118,7 @@ def build(runs_fc=None, out=None, now=None, public=False):
     html = html.replace("/*__DATA__*/null", blob)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")
+    _write_pwa(out.parent, now)
     n_sw = sum(1 for v in passes.values() if "sidewalk" in v)
     print(f"  map: {len(sidewalks['features'])} sidewalk segments, {len(trails['features'])} trail ways "
           f"({trail_km:.1f} km), {len(data['runs']['features'])} runs, {len(pings)} plow pings "

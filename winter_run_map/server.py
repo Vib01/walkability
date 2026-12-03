@@ -70,6 +70,14 @@ def _plan_for_ui(plan):
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
+                      ".webmanifest": "application/manifest+json", ".js": "text/javascript"}
+
+    def end_headers(self):
+        if self.path.split("?")[0].endswith("/sw.js"):  # installed copies must see new versions promptly
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(config.OUT_HTML.parent), **kw)
 

@@ -40,6 +40,17 @@ Tick **Trails** (or say "trail run" to the coach) and routes go looking for path
 
 Snow decides what counts. From December to March, or whenever a storm is set, only **groomed** trails get the trail bonus, and any ungroomed trail on a route is flagged "likely snowy". If the ground is actually bare, tick **Trails are bare** (or tell the coach "no snow"). From April to November every trail counts.
 
+## Install it as an app (PWA)
+
+Open https://vib01.github.io/walkability/ on your phone:
+- **Android (Chrome/Edge):** tap **Install app** at the top of the panel, or browser menu > Install app.
+- **iPhone (Safari):** Share > **Add to Home Screen**.
+- **Computer (Chrome/Edge):** the install icon in the address bar, or **Install app**. This also works for the full app at http://localhost:8000.
+
+It opens full-screen from the home screen and works offline: the page and clearing data are cached, along with the map tiles you've looked at (up to about 1,500 tiles). Route planning, the coach and GPX downloads need a connection to the app. Each `publish` or `build` stamps a new version, and installed copies update the next time they open online.
+
+On the phone over Wi-Fi (`serve --lan --https`), the self-signed certificate means the browser won't install the full app or cache it offline. Use the GitHub Pages version on the phone for that.
+
 ## Online map (GitHub Pages)
 
 `python run.py publish` writes a public, map-only copy to `docs/`. Commit and push it, and GitHub Pages (Settings > Pages > Deploy from branch: `main`, folder `/docs`) serves it at https://vib01.github.io/walkability/. It shows the cleared-sidewalk network, trails, and storm timing. Route planning and the coaches need the Python app, so the online page explains how to run it instead. Your runs are never included: they would show where you live. Rerun `publish` and push to update the online map (for example after `fetch` or during a storm with fresh plow logs).
