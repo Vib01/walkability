@@ -258,6 +258,9 @@ def apply_costs(G, cond, at, avoid_steep=False, prefer_lit=False, hilly=False):
 
 
 # ---- loops -----------------------------------------------------------------
+MAX_SNAP_M = 300  # farthest a start may be from the walk network (landmarks are all < 160 m)
+
+
 def nearest_node(G, lonlat):
     px, py = to_xy(*lonlat)
     best, bd = None, float("inf")
@@ -345,6 +348,9 @@ def plan_loop(G, start_lonlat, target_km, *, cond=None, at=None, avoid_steep=Fal
     at = at or time.time()
     apply_costs(G, cond, at, avoid_steep and not hilly, prefer_lit, hilly)
     src, snap_m = nearest_node(G, start_lonlat)
+    if snap_m > MAX_SNAP_M:  # e.g. a tap on the harbour: don't silently start somewhere else
+        raise ValueError(f"That start is {snap_m / 1000:.1f} km from the nearest street or path. "
+                         "Put it on a street.")
     target = target_km * 1000
     dist, paths = nx.single_source_dijkstra(G, src, cutoff=target * 0.6 * 8, weight="w")
 

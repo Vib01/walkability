@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Winter Run Map · St. John's</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23e8590c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -270,7 +271,7 @@ const STATUS_COLORS = { plowed: "#00692f", likely: "#2fb344", program: "#2fb344"
 const STATUS_WORDS = { plowed: "plowed (GPS)", likely: "likely cleared", program: "City-cleared route", groomed: "groomed trail",
   progress: "being cleared", not_yet: "not cleared yet", ongoing: "storm ongoing", unplanned: "not in City program" };
 const routeLayer = L.layerGroup().addTo(map);
-let routeLines = [], server = false;
+let routeLines = [], server = false, startDot = null;  // startDot: the start of the routes on screen
 const session = localStorage.getItem("wrmSession") || Math.random().toString(36).slice(2);
 localStorage.setItem("wrmSession", session);
 
@@ -302,17 +303,21 @@ function updateStormNote() {
   $("chgStorm").onclick = (e) => { e.preventDefault(); document.querySelector('[data-tab="cond"]').click(); $("stormEnd").focus(); };
 }
 
+// a lat,lon start came from the pin or GPS: name it, don't show raw numbers
+const startName = (s) => /^-?[\d.]+,\s*-?[\d.]+$/.test(s) ? ($("startSel").value === "__here" ? "your location" : "your pin") : s;
+
 function drawPlan(plan, focus = 0) {
   routeLayer.clearLayers(); routeLines = [];
   if (!plan || !plan.loops.length) { $("results").innerHTML = ""; return; }
   plan.loops.forEach((l, i) => {
-    const line = L.polyline(l.latlon, { color: ROUTE_COLORS[i % 3], weight: i === focus ? 7 : 3, opacity: i === focus ? 0.95 : 0.35 })
+    const line = L.polyline(l.latlon, { color: ROUTE_COLORS[i % 3], weight: i === focus ? 7 : 3, opacity: i === focus ? 0.95 : 0.35,
+      bubblingMouseEvents: false })  // tapping a route selects it; it must not move the start
       .on("click", () => selectRoute(i)).bindTooltip(`Loop ${l.id}: ${l.km.toFixed(1)} km`, { sticky: true });
     routeLayer.addLayer(line); routeLines.push(line);
   });
-  L.circleMarker(plan.start_latlon, { radius: 8, color: "#000", weight: 3, fillColor: "#fff", fillOpacity: 1 })
-    .bindTooltip("Start: " + esc(plan.start)).addTo(routeLayer);
-  $("results").innerHTML = `<div class="note">From <b>${esc(plan.start)}</b>. Tap a route to see it.</div>` + plan.loops.map((l, i) => {
+  startDot = L.circleMarker(plan.start_latlon, { radius: 8, color: "#000", weight: 3, fillColor: "#fff", fillOpacity: 1, bubblingMouseEvents: false })
+    .bindTooltip("Start: " + esc(startName(plan.start))).addTo(routeLayer);
+  $("results").innerHTML = `<div class="note">From <b>${esc(startName(plan.start))}</b>. Tap a route to see it.</div>` + plan.loops.map((l, i) => {
     const total = Object.values(l.km_by_status).reduce((a, b) => a + b, 0) || 1;
     const bar = Object.entries(l.km_by_status).map(([k, v]) =>
       `<span title="${STATUS_WORDS[k] || k}: ${v.toFixed(1)} km" style="width:${100 * v / total}%;background:${STATUS_COLORS[k] || "#ccc"}"></span>`).join("");
@@ -349,19 +354,22 @@ document.querySelectorAll('input[name="style"]').forEach(r => r.onchange = () =>
 // remembered for 30 min. Whatever happens, a draggable pin shows the start, and tapping
 // the map always works as a fallback.
 const pinIcon = L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11],
-  html: '<div style="width:18px;height:18px;border-radius:50%;background:#1c7ed6;border:3px solid #fff;box-shadow:0 0 0 2px #1c7ed6,0 1px 4px #0006"></div>' });
+  html: '<div style="width:18px;height:18px;border-radius:50%;background:#212529;border:3px solid #fff;box-shadow:0 0 0 2px #212529,0 1px 5px #0008"></div>' });
 let pin = null;  // L.marker for "My location" / "Pick on map"
 function setPin(lat, lon, label) {
   if (!pin) {
     pin = L.marker([lat, lon], { draggable: true, icon: pinIcon, zIndexOffset: 1000 }).addTo(map);
+    pin.on("dragstart", () => { if (startDot) { routeLayer.removeLayer(startDot); startDot = null; } });
     pin.on("dragend", () => { useMapPin("Start moved: pin dropped where you left it."); });
   } else pin.setLatLng([lat, lon]);
+  if (startDot) { routeLayer.removeLayer(startDot); startDot = null; }  // the pin is the start now
   pin.bindTooltip(label || "Start (drag to adjust)");
 }
 const pinValue = () => { const p = pin.getLatLng(); return `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`; };
 function useMapPin(msg) {
   ensureOpt("__pin", "Pick on map"); $("startSel").value = "__pin"; showStartUI();
-  localStorage.setItem("wrmPin", pinValue()); locMsg(msg || "");
+  localStorage.setItem("wrmPin", pinValue()); localStorage.setItem("wrmStart", "__pin");  // setting .value doesn't fire onchange
+  locMsg(msg || "");
 }
 function ensureOpt(v, t) {
   if (![...$("startSel").options].some(o => o.value === v)) {
@@ -405,7 +413,7 @@ async function getHere() {
       const cached = JSON.parse(localStorage.getItem("wrmLastFix") || "null");
       if (cached && Date.now() - cached.t < 30 * 6e4 && lastErr.code !== 1) {
         setPin(cached.lat, cached.lon, "Your last known location (drag to adjust)");
-        locMsg(`Using where you were ${Math.round((Date.now() - cached.t) / 6e4)} min ago. Drag the blue pin if that's off.`);
+        locMsg(`Using where you were ${Math.round((Date.now() - cached.t) / 6e4)} min ago. Drag the pin if that's off.`);
         return `${cached.lat.toFixed(5)},${cached.lon.toFixed(5)}`;
       }
       throw new Error(geoProblem(lastErr));
@@ -413,7 +421,7 @@ async function getHere() {
     const { latitude: lat, longitude: lon, accuracy } = pos.coords;
     localStorage.setItem("wrmLastFix", JSON.stringify({ lat, lon, t: Date.now() }));
     setPin(lat, lon, "You are here (drag to adjust)");
-    locMsg(`Found you (within about ${Math.round(accuracy)} m). Drag the blue pin to fine-tune.`);
+    locMsg(`Found you (within about ${Math.max(5, Math.round(accuracy))} m). Drag the pin to fine-tune.`);
     if (!map.getBounds().contains([lat, lon])) map.setView([lat, lon], 15);
     return `${lat.toFixed(5)},${lon.toFixed(5)}`;
   })();
@@ -442,11 +450,16 @@ $("startSel").onchange = () => {
     getHere().catch(e => locMsg(e.message, true));
 };
 // tapping the map always sets the start (popups on sidewalks still open on the lines themselves)
-map.on("click", (e) => {
+function tapToStart(e) {
   if (!document.getElementById("tab-plan").classList.contains("on") || !server) return;
   setPin(e.latlng.lat, e.latlng.lng, "Start (drag to adjust)");
-  useMapPin("Start set on the map. Drag the blue pin to adjust.");
-});
+  useMapPin("Start set on the map. Drag the pin to adjust.");
+  setTimeout(() => map.closePopup());  // on the Plan tab a tap means "start here", not "what's this line"
+}
+// Lines with a popup swallow the click before the map sees it, and streets are exactly where
+// people tap, so listen on those layers too. (The Conditions tab still shows the popups.)
+map.on("click", tapToStart);
+[sidewalks, trails, runsWinter, runsOther].forEach(g => g.on("click", tapToStart));
 $("km").oninput = () => { $("kmOut").textContent = $("km").value + " km"; localStorage.setItem("wrmKm", $("km").value); };
 
 $("planBtn").onclick = async () => {
